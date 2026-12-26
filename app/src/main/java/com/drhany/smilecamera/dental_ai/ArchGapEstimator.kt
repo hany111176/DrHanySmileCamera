@@ -40,7 +40,14 @@ class ArchGapEstimator {
             val b = ordered[i + 1]
             val gap = (b.left - a.right).toFloat()
             if (gap <= 1f) continue
-            if (gap < pitch * MIN_SLOT_RATIO) {
+            // With only one tooth on each side of the hole there is no better reference than the
+            // narrower of the two, which is what a real extraction leaves behind.
+            val reference = if (ordered.size <= 2) {
+                minOf(a.width, b.width).toFloat()
+            } else {
+                pitch
+            }
+            if (gap < reference * MIN_SLOT_RATIO) {
                 narrow++
                 continue
             }
@@ -120,7 +127,7 @@ class ArchGapEstimator {
 
     companion object {
         /** A slot narrower than this fraction of a tooth is a contact or a diastema, not a hole. */
-        const val MIN_SLOT_RATIO = 0.30f
+        const val MIN_SLOT_RATIO = 0.45f
         /** More enamel than this inside the slot means a tooth is there after all. */
         const val MAX_SLOT_COVERAGE = 0.35f
         const val MAX_RELATIVE_LUMINANCE = 0.92f

@@ -65,21 +65,21 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/DrHanySmileCamera-0.4.0-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk out/DrHanySmileCamera-0.4.1-debug.apk
           ls -l out
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: DrHanySmileCamera-0.3.0-debug-apk
-          path: out/DrHanySmileCamera-0.4.0-debug.apk
+          path: out/DrHanySmileCamera-0.4.1-debug.apk
 
       - name: Publish GitHub Release (only after a green build)
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.4.0
-          name: Dr Hany Smile Camera v0.4.0
+          tag_name: v0.4.1
+          name: Dr Hany Smile Camera v0.4.1
           body: |
             Real-time teeth whitening.
             - Per-pixel whitening inside a feathered tooth mask: selective brightening of the smooth
@@ -87,6 +87,18 @@ jobs:
             - Intensity 0/25/50/75/100%, 0% leaves the frame untouched.
             - Front camera, correct rotation and mirroring, landmark-to-preview mapping.
             - Before/after comparison, capture and save, camera switch, reset.
+            - v0.4.1: the drawn tooth no longer shakes. A confirmed tooth is locked in the mouth's
+              own coordinates and moves only with the lips; it is re-measured every 18 frames or
+              when the mouth changes shape, and a measurement has to disagree by more than a small
+              threshold before the lock moves. A tooth the detector misses for a frame or two is
+              kept for two detections, and a closed mouth or a lost face clears everything.
+              On a 24-frame sequence built from a real photograph the drawn tooth moves 0.5 px per
+              frame instead of 70 px.
+            - v0.4.1: the on-screen counters now read "stab SEARCH/LOCKED <frames>".
+            - v0.4.1: the enamel threshold is capped by the frame's own luminance, so a dim frame
+              no longer collapses the mask to a few hundred pixels, and a gap is measured against
+              the neighbouring teeth (45% of the narrower one when only one tooth sits on each
+              side) instead of a fixed share of the whole arch.
             - v0.4.0: the pipeline is split into independent modules (mouth region, segmentation,
               tooth detection, gap estimation, broken-tooth estimation, arch geometry, rendering),
               and the tooth detection now works from the enamel mask instead of raw brightness:
@@ -118,4 +130,4 @@ jobs:
               settings, and the front camera falls back to the back camera.
             - Unit tests for the whitening maths, mask boundaries, coordinate mapping, rotation,
               mirroring, intensity and the no-face case.
-          files: out/DrHanySmileCamera-0.4.0-debug.apk
+          files: out/DrHanySmileCamera-0.4.1-debug.apk

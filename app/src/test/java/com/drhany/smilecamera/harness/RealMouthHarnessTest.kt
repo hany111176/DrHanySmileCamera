@@ -55,10 +55,8 @@ class RealMouthHarnessTest {
             "no sample photographs next to the test (set -Dsmile.samples=...)",
             samplesDir.isDirectory
         )
-        val pipeline = DentalPipeline()
-
         val normal = load("normal_teeth")
-        val normalResult = pipeline.process(normal.image, normal.mouth, params, ToothCustomization())
+        val normalResult = DentalPipeline().process(normal.image, normal.mouth, params, ToothCustomization())
         writeCase("normal", normal.image, normalResult)
         assertEquals(
             "complete teeth must never be reported as missing",
@@ -68,7 +66,7 @@ class RealMouthHarnessTest {
         assertTrue("teeth must be measured on a real mouth", normalResult.counts.teeth >= 2)
 
         val diastema = load("diastema")
-        val diastemaResult = pipeline.process(diastema.image, diastema.mouth, params, ToothCustomization())
+        val diastemaResult = DentalPipeline().process(diastema.image, diastema.mouth, params, ToothCustomization())
         writeCase("diastema", diastema.image, diastemaResult)
         assertEquals(
             "a gap narrower than a tooth is not a missing tooth",
@@ -77,7 +75,7 @@ class RealMouthHarnessTest {
         )
 
         val extraction = removeCentralTooth(diastema.image, diastemaResult)
-        val extractionResult = pipeline.process(extraction, diastema.mouth, params, ToothCustomization())
+        val extractionResult = DentalPipeline().process(extraction, diastema.mouth, params, ToothCustomization())
         writeCase("extraction", extraction, extractionResult)
         assertTrue(
             "a digitally removed incisor must be found as a missing tooth",
@@ -85,20 +83,172 @@ class RealMouthHarnessTest {
         )
         assertTrue("the missing tooth must be drawn", extractionResult.patchArgb != null)
 
-        println("BROKEN BASE " + slotDump(diastemaResult))
-        val broken = chipCentralTooth(diastema.image, diastemaResult)
-        val brokenResult = pipeline.process(broken, diastema.mouth, params, ToothCustomization())
+        val broken = chipCentralTooth(normal.image, normalResult)
+        val brokenResult = DentalPipeline().process(broken, normal.mouth, params, ToothCustomization())
         writeCase("broken", broken, brokenResult)
-        println("BROKEN AFTER " + slotDump(brokenResult))
         assertTrue("a chipped incisal edge must be reported", brokenResult.counts.broken >= 1)
 
         val dark = darken(normal.image, 0.42f)
-        val darkResult = pipeline.process(dark, normal.mouth, params, ToothCustomization())
+        val darkResult = DentalPipeline().process(dark, normal.mouth, params, ToothCustomization())
         writeCase("lowlight", dark, darkResult)
         assertEquals("a dark frame must not invent missing teeth", 0, darkResult.counts.missing)
 
         File(outDir, "report.txt").writeText(report.toString())
         println("HARNESS REPORT\n$report")
+    }
+
+    /**
+     * The drawn tooth has to hold still across a sequence of frames, not just look right on one.
+     *
+     * There is no camera here, so the sequence is built from a real photograph by moving it by a
+     * few pixels per frame, the way a head moves between frames. The drawn tooth's centre is
+     * measured in image coordinates with the known shift removed, and the mean frame-to-frame
+     * movement is compared with and without the stabilizer.
+     */
+    @Test
+    fun stabilizerReducesJitterAcrossAFrameSequence() {
+        org.junit.Assume.assumeTrue(
+            "no sample photographs next to the test (set -Dsmile.samples=...)",
+            samplesDir.isDirectory
+        )
+        val sample = load("diastema")
+        val measured = DentalPipeline(stabilizer = null).process(sample.image, sample.mouth, params, ToothCustomization())
+        val withSocket = removeCentralTooth(sample.image, measured)
+
+        val random = Random(23)
+        var dx = 0f
+        var dy = 0f
+        val offsets = ArrayList<Pair<Float, Float>>()
+        val gains = ArrayList<Float>()
+        for (frame in 0 until 24) {
+            dx += random.nextFloat() * 1.6f - 0.8f
+            dy += random.nextFloat() * 0.8f - 0.4f
+            dx = dx.coerceIn(-4f, 4f)
+            dy = dy.coerceIn(-2.5f, 2.5f)
+            offsets.add(dx to dy)
+            gains.add(0.96f + random.nextFloat() * 0.08f)
+        }
+
+        fun jitter(pipeline: DentalPipeline, freshEachFrame: Boolean): Double {
+            var previousX = Double.NaN
+            var previousY = Double.NaN
+            var total = 0.0
+            var count = 0
+            for (i in offsets.indices) {
+                val runner = if (freshEachFrame) DentalPipeline(stabilizer = null) else pipeline
+                val frame = resample(withSocket, offsets[i].first, offsets[i].second, gains[i], i)
+                val mouth = shiftMouth(
+                    sample.mouth,
+                    offsets[i].first.toInt(),
+                    offsets[i].second.toInt(),
+                    sample.image.width,
+                    sample.image.height
+                )
+                val result = runner.process(frame, mouth, params, ToothCustomization())
+                // Follow the same tooth: pick the missing slot nearest the last measured one, so
+                // the number measures movement of one drawn tooth rather than a slot appearing
+                // and disappearing elsewhere in the arch.
+                val candidates = result.arch?.slots
+                    ?.filter { it.kind == com.drhany.smilecamera.dental_ai.SlotKind.MISSING }
+                    ?.map {
+                        Pair(
+                            (it.centerX + result.roi.left - offsets[i].first).toDouble(),
+                            ((it.top + it.bottom) / 2.0 + result.roi.top - offsets[i].second).toDouble()
+                        )
+                    }
+                    ?: continue
+                val centre = if (previousX.isNaN()) {
+                    candidates.firstOrNull()
+                } else {
+                    candidates.minByOrNull { kotlin.math.abs(it.first - previousX) + kotlin.math.abs(it.second - previousY) }
+                } ?: continue
+                val cx = centre.first
+                val cy = centre.second
+                if (!previousX.isNaN()) {
+                    total += kotlin.math.abs(cx - previousX) + kotlin.math.abs(cy - previousY)
+                    count++
+                }
+                previousX = cx
+                previousY = cy
+            }
+            return if (count == 0) Double.NaN else total / count
+        }
+
+        val raw = jitter(DentalPipeline(stabilizer = null), freshEachFrame = true)
+        val stabilized = jitter(DentalPipeline(), freshEachFrame = false)
+        println("JITTER raw=%.2f px/frame stabilized=%.2f px/frame".format(raw, stabilized))
+        assertTrue("the sequence must produce a drawn tooth", !raw.isNaN() && !stabilized.isNaN())
+        assertTrue(
+            "stabilization must cut the movement clearly (raw=$raw stabilized=$stabilized)",
+            stabilized < raw * 0.6
+        )
+    }
+
+    /**
+     * A frame the way a camera would deliver it: moved by a fraction of a pixel, with a small
+     * exposure drift and sensor noise. A whole-pixel copy of the same image would measure zero
+     * jitter even without the stabilizer, which would prove nothing.
+     */
+    private fun resample(image: DentalImage, dx: Float, dy: Float, gain: Float, seed: Int): DentalImage {
+        val out = IntArray(image.argb.size)
+        val random = Random(seed * 31 + 7)
+        for (y in 0 until image.height) {
+            for (x in 0 until image.width) {
+                val sx = x - dx
+                val sy = y - dy
+                val x0 = sx.toInt().coerceIn(0, image.width - 1)
+                val y0 = sy.toInt().coerceIn(0, image.height - 1)
+                val x1 = (x0 + 1).coerceAtMost(image.width - 1)
+                val y1 = (y0 + 1).coerceAtMost(image.height - 1)
+                val fx = (sx - x0).coerceIn(0f, 1f)
+                val fy = (sy - y0).coerceIn(0f, 1f)
+                fun channel(p: Int, shift: Int) = (p shr shift) and 0xFF
+                fun blend(shift: Int): Int {
+                    val a = channel(image.argb[y0 * image.width + x0], shift) * (1 - fx) +
+                        channel(image.argb[y0 * image.width + x1], shift) * fx
+                    val b = channel(image.argb[y1 * image.width + x0], shift) * (1 - fx) +
+                        channel(image.argb[y1 * image.width + x1], shift) * fx
+                    return (a * (1 - fy) + b * fy).toInt()
+                }
+                val noise = random.nextInt(-4, 5)
+                fun apply(v: Int) = (v * gain + noise).toInt().coerceIn(0, 255)
+                out[y * image.width + x] = (0xFF shl 24) or
+                    (apply(blend(16)) shl 16) or (apply(blend(8)) shl 8) or apply(blend(0))
+            }
+        }
+        return DentalImage.fromArgb(image.width, image.height, out)
+    }
+
+    private fun shiftImage(image: DentalImage, dx: Int, dy: Int): DentalImage {
+        val out = IntArray(image.argb.size) { 0xFF000000.toInt() }
+        for (y in 0 until image.height) {
+            val sy = y - dy
+            if (sy < 0 || sy >= image.height) continue
+            for (x in 0 until image.width) {
+                val sx = x - dx
+                if (sx < 0 || sx >= image.width) continue
+                out[y * image.width + x] = image.argb[sy * image.width + sx]
+            }
+        }
+        return DentalImage.fromArgb(image.width, image.height, out)
+    }
+
+    private fun shiftMouth(mouth: MouthRegion, dx: Int, dy: Int, width: Int, height: Int): MouthRegion {
+        fun move(points: List<FloatPoint>) = points.map {
+            FloatPoint(it.x + dx.toFloat() / width, it.y + dy.toFloat() / height)
+        }
+        return mouth.copy(
+            innerUpper = move(mouth.innerUpper),
+            innerLower = move(mouth.innerLower),
+            leftCorner = FloatPoint(
+                mouth.leftCorner.x + dx.toFloat() / width,
+                mouth.leftCorner.y + dy.toFloat() / height
+            ),
+            rightCorner = FloatPoint(
+                mouth.rightCorner.x + dx.toFloat() / width,
+                mouth.rightCorner.y + dy.toFloat() / height
+            )
+        )
     }
 
     // ---------------------------------------------------------------- derived cases

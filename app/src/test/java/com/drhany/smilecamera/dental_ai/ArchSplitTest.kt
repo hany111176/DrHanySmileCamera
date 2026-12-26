@@ -16,7 +16,7 @@ class ArchSplitTest {
         val pixels = IntArray(width * height) { 0xFF3A1512.toInt() }
         for (y in 10..30) {
             for (x in 20..140) {
-                val missing = x in 70..92
+                val missing = x in 70..112
                 if (!missing) pixels[y * width + x] = 0xFFEFE6CC.toInt()
             }
         }

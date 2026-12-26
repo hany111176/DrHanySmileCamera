@@ -42,14 +42,33 @@ class DentalSegmentation {
             return ToothMask(width, height, confidence, 0f)
         }
         val otsu = otsuThreshold(hist, samples)
-        val threshold = (otsu * 255f).coerceIn(60f, 235f)
+        // In dim light the enamel sits only slightly above the gums, so a threshold taken from the
+        // histogram alone ends up above the teeth and the mask collapses to a few hundred pixels.
+        // The frame's own mean luminance caps the threshold, which keeps the enamel in the mask.
+        var lumSum = 0f
+        var lumCount = 0
+        var y2 = top
+        while (y2 < bottom) {
+            var x2 = left
+            while (x2 < right) {
+                if (mouth.contains(x2 + 0.5f, y2 + 0.5f)) {
+                    lumSum += image.lum(x2, y2)
+                    lumCount++
+                }
+                x2 += 4
+            }
+            y2 += 4
+        }
+        val meanLuma = if (lumCount > 0) lumSum / lumCount else 128f
+        val ceiling = (meanLuma * 0.92f).coerceIn(35f, 220f)
+        val threshold = (otsu * 255f).coerceAtMost(ceiling).coerceIn(30f, 220f)
 
         for (y in top until bottom) {
             for (x in left until right) {
                 if (!mouth.contains(x + 0.5f, y + 0.5f)) continue
                 val lum = image.lum(x, y)
                 val sat = image.sat(x, y)
-                val bright = ((lum - threshold) / 45f).coerceIn(0f, 1f)
+                val bright = ((lum - threshold) / 32f).coerceIn(0f, 1f)
                 val desaturated = ((MAX_TOOTH_SATURATION - sat) / 0.18f).coerceIn(0f, 1f)
                 // Gums, lips and the tongue are red-dominant; enamel is neutral even when yellowed.
                 val redness = redness(image.argbAt(x, y))

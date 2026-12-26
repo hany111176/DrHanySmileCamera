@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.1
+
+- The drawn tooth holds still. A confirmed tooth is locked in the mouth's own coordinates and moves
+  only with the lips; it is re-measured every 18 frames, or as soon as the mouth changes shape. A
+  new measurement has to move the lock by more than a small threshold, and a tooth the detector
+  misses for a frame or two is kept for two detections before it is dropped.
+- The stabilizer is an explicit state machine: SEARCH until a tooth is confirmed, then LOCKED.
+  A closed mouth or a lost face resets it to SEARCH and clears the lock.
+- Measured on a 24-frame sequence built from a real photograph (sub-pixel movement, exposure drift
+  and sensor noise): the drawn tooth moved 70.6 px per frame without stabilization and 0.5 px per
+  frame with it.
+- The enamel threshold is now capped by the frame's own mean luminance, so a dim frame (luma around
+  96) no longer collapses the mask to a few hundred pixels and the teeth stay measured.
+- A gap is measured against the neighbouring teeth: 45% of the median tooth width, or of the
+  narrower tooth when only one tooth sits on each side of the hole.
+- The diagnostic line on screen now shows `stab SEARCH/LOCKED <frames>`.
+
 ## 0.4.0
 
 - The dental pipeline is now a set of independent modules: mouth region, enamel segmentation,

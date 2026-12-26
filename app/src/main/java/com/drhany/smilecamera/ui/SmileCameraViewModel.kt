@@ -188,6 +188,7 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                 // No face means no measurements. Every face dependent number and the patch are
                 // cleared on this frame, so nothing from the last face stays on screen.
                 smoother.reset()
+                engine.resetStabilization()
                 state.update {
                     it.copy(
                         fps = performance.fps,
@@ -201,6 +202,9 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                         brokenTeeth = 0,
                         maskPixels = 0,
                         whitenedPixels = 0,
+                        stabilized = false,
+                        lockedFrames = 0,
+                        stabilizerState = "SEARCH",
                         framesProcessed = framesProcessed,
                         frameLuma = luma,
                         status = if (luma < LOW_LIGHT_LUMA) {
@@ -257,6 +261,9 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                     framesProcessed = framesProcessed,
                     missingTeeth = smoothed.missing,
                     brokenTeeth = smoothed.broken,
+                    stabilized = output.stabilized,
+                    lockedFrames = output.lockedFrames,
+                    stabilizerState = output.stabilizerState.name,
                     status = if (luma < LOW_LIGHT_LUMA) {
                         "Low light (luma ${luma.toInt()}) - move somewhere brighter"
                     } else {

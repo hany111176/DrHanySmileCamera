@@ -34,5 +34,8 @@ data class CameraUiState(
     val cameraReady: Boolean = false,
     val cameraError: String? = null,
     val modelMissing: Boolean = false,
+    val stabilized: Boolean = false,
+    val lockedFrames: Int = 0,
+    val stabilizerState: String = "SEARCH",
     val savedPath: String? = null
 )

@@ -25,7 +25,10 @@ class DentalReconstructionEngine {
         val brokenTeeth: Int,
         val whitenedPixels: Int = 0,
         val maskPixels: Int = 0,
-        val reason: String? = null
+        val reason: String? = null,
+        val stabilized: Boolean = false,
+        val lockedFrames: Int = 0,
+        val stabilizerState: StabilizerState = StabilizerState.SEARCH
     ) {
         val hasGeometry: Boolean get() = arch != null
     }
@@ -61,8 +64,16 @@ class DentalReconstructionEngine {
             brokenTeeth = result.counts.broken,
             whitenedPixels = result.counts.whitenedPixels,
             maskPixels = result.counts.maskPixels,
-            reason = result.reason
+            reason = result.reason,
+            stabilized = result.stabilized,
+            lockedFrames = result.lockedFrames,
+            stabilizerState = result.stabilizerState
         )
+    }
+
+    /** Clears the locked teeth; used when the face is lost or the mouth closes. */
+    fun resetStabilization() {
+        pipeline.resetStabilization()
     }
 
     fun release() {

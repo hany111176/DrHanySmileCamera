@@ -31,7 +31,8 @@ class DentalPipeline(
     private val geometry: ToothGeometryEstimator = ToothGeometryEstimator(),
     private val lighting: DentalLighting = DentalLighting(),
     private val renderer: ToothShapeRenderer = ToothShapeRenderer(),
-    private val whitening: WhiteningEngine = WhiteningEngine()
+    private val whitening: WhiteningEngine = WhiteningEngine(),
+    private val stabilizer: Stabilizer? = Stabilizer()
 ) {
 
     data class Counts(
@@ -52,7 +53,10 @@ class DentalPipeline(
         val slotCount: Int = 0,
         val archSplit: Boolean = false,
         val lowerTeeth: Int = 0,
-        val band: Pair<Int, Int> = 0 to 0
+        val band: Pair<Int, Int> = 0 to 0,
+        val stabilized: Boolean = false,
+        val lockedFrames: Int = 0,
+        val stabilizerState: StabilizerState = StabilizerState.SEARCH
     )
 
     fun process(
@@ -61,6 +65,14 @@ class DentalPipeline(
         params: RestorationParams,
         custom: ToothCustomization
     ): Result {
+        if (mouth.openness < MIN_OPENNESS) {
+            // A closed mouth has no teeth to measure: clear the lock so nothing from the last open
+            // mouth is projected onto the lips.
+            stabilizer?.reset()
+            return Result(
+                null, PixelBounds(0, 0, 0, 0), null, Counts(), "mouth is closed - open it to measure the teeth"
+            )
+        }
         val roi = MouthRoi.regionOfInterest(frame.width, frame.height, mouth)
             ?: return Result(null, PixelBounds(0, 0, 0, 0), null, Counts(), "mouth is outside the frame")
         val roiImage = frame.subImage(roi.left, roi.top, roi.right, roi.bottom)
@@ -105,16 +117,58 @@ class DentalPipeline(
                 detected.bandBottom
             )
         }
+        // The measured slots are handed to the stabilizer, which decides whether this frame is
+        // allowed to move the drawn tooth or whether the locked geometry is projected instead.
+        val measuredFills = (gaps.slots + broken).map { slot ->
+            ToothSlot(
+                left = slot.left + roi.left,
+                right = slot.right + roi.left,
+                top = slot.top + roi.top,
+                bottom = slot.bottom + roi.top,
+                kind = slot.kind,
+                color = slot.color,
+                confidence = slot.confidence
+            )
+        }
+        val stableFills = if (stabilizer == null) {
+            measuredFills
+        } else {
+            stabilizer.onFrame(
+                bounds = roi,
+                mouthShape = floatArrayOf(
+                    mouth.width.toFloat(),
+                    mouth.openness,
+                    (mouth.rightCorner.y - mouth.leftCorner.y)
+                ),
+                detection = if (detected.segments.isEmpty()) null else measuredFills
+            )
+        }
+        val renderSlots = stableFills.map { slot ->
+            ToothSlot(
+                left = slot.left - roi.left,
+                right = slot.right - roi.left,
+                top = slot.top - roi.top,
+                bottom = slot.bottom - roi.top,
+                kind = slot.kind,
+                color = slot.color,
+                confidence = slot.confidence
+            )
+        }
+        val renderArch = if (detected.segments.isEmpty()) {
+            arch
+        } else {
+            geometry.estimate(detected.segments, renderSlots, detected.bandTop, detected.bandBottom)
+        }
         val estimate = lighting.estimate(roiImage, mask)
-        val patch = if (arch == null) {
+        val patch = if (renderArch == null) {
             null
         } else {
-            renderer.render(roiImage, mask, arch, params, custom, estimate, whiteningLayer?.argb)
+            renderer.render(roiImage, mask, renderArch, params, custom, estimate, whiteningLayer?.argb)
         }
         val counts = Counts(
             teeth = detected.segments.size,
-            missing = gaps.slots.size,
-            broken = broken.size,
+            missing = renderSlots.count { it.kind == SlotKind.MISSING },
+            broken = renderSlots.count { it.kind == SlotKind.BROKEN },
             maskPixels = maskPixels,
             whitenedPixels = whiteningLayer?.touchedPixels ?: 0,
             narrowGaps = gaps.narrowGaps
@@ -122,14 +176,22 @@ class DentalPipeline(
         return Result(
             patchArgb = patch,
             roi = roi,
-            arch = arch,
+            arch = renderArch,
             counts = counts,
             reason = reasonFor(counts, detected),
             slotCount = arch?.slots?.size ?: 0,
             archSplit = detected.archSplit,
             lowerTeeth = detected.lowerSegments.size,
-            band = detected.bandTop to detected.bandBottom
+            band = detected.bandTop to detected.bandBottom,
+            stabilized = stabilizer?.isStabilized ?: false,
+            lockedFrames = stabilizer?.lockedFrames ?: 0,
+            stabilizerState = stabilizer?.state ?: StabilizerState.SEARCH
         )
+    }
+
+    /** Clears the locked teeth. Called when the face is lost or the mouth closes. */
+    fun resetStabilization() {
+        stabilizer?.reset()
     }
 
     /** A plain sentence the screen can show when nothing was drawn. */
@@ -144,5 +206,7 @@ class DentalPipeline(
     companion object {
         /** Below this many enamel pixels the frame carries no usable dental information. */
         const val MIN_MASK_PIXELS = 240
+        /** Mouth openness below which there is nothing to measure. */
+        const val MIN_OPENNESS = 0.05f
     }
 }

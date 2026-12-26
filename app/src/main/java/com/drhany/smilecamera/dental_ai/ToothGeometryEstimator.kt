@@ -81,12 +81,17 @@ class ToothGeometryEstimator {
             )
         }
         for (slot in extraSlots) {
-            val bottom = if (slot.kind == SlotKind.MISSING) {
+            // A slot that arrives with its own geometry keeps it. The stabilizer locks that geometry
+            // in the mouth's coordinates, and letting the fitted curve overwrite it again is what
+            // made the drawn tooth jump between two heights from frame to frame.
+            val hasGeometry = slot.bottom > slot.top + 1f
+            val bottom = if (!hasGeometry && slot.kind == SlotKind.MISSING) {
                 a + b * slot.centerX + c * slot.centerX * slot.centerX
             } else {
                 slot.bottom
             }
-            slots.add(slot.copy(top = bandTop.toFloat(), bottom = bottom))
+            val top = if (hasGeometry) slot.top else bandTop.toFloat()
+            slots.add(slot.copy(top = top, bottom = bottom))
         }
         slots.sortBy { it.centerX }
         return DentalArch(slots, a, b, c, medianWidth, medianHeight)
