@@ -4,7 +4,7 @@ Real-time dental restoration preview for Android. It tracks the face and lips, m
 that are actually visible, and reconstructs missing, broken and irregular front teeth in the live
 camera preview.
 
-Version 0.3.2.
+Version 0.3.3.
 
 ## What the app is for
 
@@ -46,7 +46,7 @@ Capture, and saved photos go through the system gallery so the user can delete t
 
 ## Install
 
-1. Download `DrHanySmileCamera-0.3.2-debug.apk` from the Releases page.
+1. Download `DrHanySmileCamera-0.3.3-debug.apk` from the Releases page.
 2. On the phone, open the file and allow "install unknown apps" for the browser when Android asks.
 3. Open the app and grant the camera permission.
 4. Stand in even light, look at the camera and smile; the effect follows the mouth.

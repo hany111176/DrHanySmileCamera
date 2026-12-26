@@ -275,6 +275,13 @@ fun MainCameraScreen(
                     showCustomization = !showCustomization
                 }
             }
+            val patchSize = state.patch?.let { "${it.width}x${it.height}" } ?: "-"
+            Text(
+                text = "frames ${state.framesProcessed} | face ${if (state.faceDetected) "yes" else "no"} | mask ${state.maskPixels} px | slots ${state.missingTeeth}/${state.brokenTeeth} | patch $patchSize",
+                color = Color(0xFF7FB6C8),
+                fontSize = 9.sp,
+                modifier = Modifier.padding(top = 2.dp)
+            )
             Text(
                 text = if (state.whitenedPixels > 0) {
                     "Whitening ${state.whitenedPixels} px - measured ${state.measuredTeeth} teeth"

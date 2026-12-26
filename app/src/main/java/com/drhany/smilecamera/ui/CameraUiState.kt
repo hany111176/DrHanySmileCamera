@@ -20,6 +20,8 @@ data class CameraUiState(
     val missingTeeth: Int = 0,
     val brokenTeeth: Int = 0,
     val whitenedPixels: Int = 0,
+    val framesProcessed: Long = 0,
+    val maskPixels: Int = 0,
     val patch: Bitmap? = null,
     val patchRoi: PixelBounds = PixelBounds(0, 0, 0, 0),
     val frameWidth: Int = 0,

@@ -63,6 +63,7 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
     private var trackingReady = false
     private var modelLoadStarted = false
     private var cameraStarted = false
+    private var framesProcessed = 0L
 
     val analyzer = ImageAnalysis.Analyzer { image: ImageProxy ->
         processFrame(image)
@@ -144,6 +145,7 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                 return
             }
             val timestamp = image.imageInfo.timestamp / 1_000_000L
+            framesProcessed++
             performance.onFrame(timestamp)
             lastFrame = bitmap
             if (trackingReady && performance.shouldRunDetection()) {
@@ -160,6 +162,7 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                         quality = performance.qualityLabel(),
                         faceDetected = false,
                         patch = null,
+                        framesProcessed = framesProcessed,
                         status = "No face detected - look straight at the camera"
                     )
                 }
@@ -173,6 +176,7 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                         faceDetected = true,
                         mouthOpenness = region.openness,
                         patch = null,
+                        framesProcessed = framesProcessed,
                         status = if (!trackingReady) "Preview only - face model unavailable" else "Restoration paused"
                     )
                 }
@@ -192,6 +196,8 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                     frameHeight = bitmap.height,
                     measuredTeeth = output.measuredTeeth,
                     whitenedPixels = output.whitenedPixels,
+                    maskPixels = output.maskPixels,
+                    framesProcessed = framesProcessed,
                     missingTeeth = output.missingTeeth,
                     brokenTeeth = output.brokenTeeth,
                     status = output.reason ?: if (params.whiten) {

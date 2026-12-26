@@ -29,6 +29,7 @@ class DentalReconstructionEngine {
         val missingTeeth: Int,
         val brokenTeeth: Int,
         val whitenedPixels: Int = 0,
+        val maskPixels: Int = 0,
         val reason: String? = null
     ) {
         val hasGeometry: Boolean get() = arch != null
@@ -54,10 +55,11 @@ class DentalReconstructionEngine {
         custom: ToothCustomization
     ): Output {
         val roi = regionOfInterest(frame.width, frame.height, mouth)
-            ?: return Output(null, PixelBounds(0, 0, 0, 0), null, 0, 0, 0, 0, "mouth outside frame")
-        val roiImage = crop(frame, roi) ?: return Output(null, roi, null, 0, 0, 0, 0, "crop failed")
-        val polygon = toRoiPolygon(mouth, roi)
+            ?: return Output(null, PixelBounds(0, 0, 0, 0), null, 0, 0, 0, 0, 0, "mouth outside frame")
+        val roiImage = crop(frame, roi) ?: return Output(null, roi, null, 0, 0, 0, 0, 0, "crop failed")
+        val polygon = toRoiPolygon(mouth, roi, frame.width, frame.height)
         val mask = segmentation.segment(roiImage, polygon)
+        val maskPixels = mask.confidence.count { it >= 128 }
 
         // Whitening works from the mask alone: it needs the enamel pixels, not tooth boundaries.
         val whitenResult = if (params.whitening > 0.001f) {
@@ -68,7 +70,7 @@ class DentalReconstructionEngine {
 
         val detected = detection.detect(mask, roiImage, polygon)
         if (detected.segments.isEmpty() && whitenResult == null) {
-            return Output(null, roi, null, 0, 0, 0, 0, "no teeth detected")
+            return Output(null, roi, null, 0, 0, 0, 0, maskPixels, "no teeth detected")
         }
         val missing = if (detected.segments.isEmpty()) {
             emptyList()
@@ -106,7 +108,8 @@ class DentalReconstructionEngine {
             measuredTeeth = detected.segments.size,
             missingTeeth = missing.size,
             brokenTeeth = broken.size,
-            whitenedPixels = whitenResult?.touchedPixels ?: 0
+            whitenedPixels = whitenResult?.touchedPixels ?: 0,
+            maskPixels = maskPixels
         )
     }
 
@@ -135,13 +138,18 @@ class DentalReconstructionEngine {
         return PixelBounds(left, top, right, bottom)
     }
 
-    private fun toRoiPolygon(mouth: MouthRegion, roi: PixelBounds): Polygon {
-        val w = roi.width.toFloat()
-        val h = roi.height.toFloat()
-        val upper = mouth.innerUpper.map { FloatPoint(it.x * w, it.y * h) }
-        val lower = mouth.innerLower.reversed().map { FloatPoint(it.x * w, it.y * h) }
-        return Polygon(upper + lower)
-    }
+    private fun toRoiPolygon(
+        mouth: MouthRegion,
+        roi: PixelBounds,
+        frameWidth: Int,
+        frameHeight: Int
+    ): Polygon = RoiMapping.mouthPolygon(
+        mouth.innerUpper,
+        mouth.innerLower,
+        roi,
+        frameWidth,
+        frameHeight
+    )
 
     private fun crop(frame: Bitmap, roi: PixelBounds): DentalImage? {
         val target = roiBitmap?.takeIf { it.width == roi.width && it.height == roi.height && !it.isRecycled }

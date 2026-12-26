@@ -23,6 +23,7 @@ class FaceLandmarkDetector(private val context: Context) {
     )
 
     private var landmarker: FaceLandmarker? = null
+    private var lastTimestampMs = 0L
     private var useGpu = true
     var lastError: String? = null
         private set
@@ -92,8 +93,11 @@ class FaceLandmarkDetector(private val context: Context) {
     fun detect(bitmap: Bitmap, timestampMs: Long) {
         val detector = landmarker ?: return
         try {
+            // MediaPipe live stream rejects a timestamp that does not strictly increase.
+            val safeTimestamp = if (timestampMs > lastTimestampMs) timestampMs else lastTimestampMs + 1
+            lastTimestampMs = safeTimestamp
             val image = BitmapImageBuilder(bitmap).build()
-            detector.detectAsync(image, timestampMs)
+            detector.detectAsync(image, safeTimestamp)
         } catch (t: Throwable) {
             lastError = t.message
         }

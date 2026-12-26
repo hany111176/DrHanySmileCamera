@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.3
+
+Fixes the effect never appearing even with the camera running.
+
+- **Root cause:** the mouth polygon was built from landmarks that are normalised to the whole
+  frame but were scaled by the size of the mouth crop, so the polygon landed in the wrong place
+  inside the crop. The tooth mask came out nearly empty, the detector found no teeth, and nothing
+  was drawn. The mapping now scales by the frame and then subtracts the crop offset, and it lives
+  in `RoiMapping` with its own regression tests.
+- MediaPipe timestamps are forced to increase strictly, so a repeated millisecond can no longer
+  make the tracker reject frames.
+- The screen now shows live counters: frames processed, face detected, mask pixels, missing/broken
+  slots and the patch size, so a silent failure is visible instead of guessed.
+
 ## 0.3.2
 
 Fixes the camera never opening on the phone.
