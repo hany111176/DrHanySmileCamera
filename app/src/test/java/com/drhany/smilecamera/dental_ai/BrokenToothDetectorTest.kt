@@ -12,9 +12,10 @@ class BrokenToothDetectorTest {
     fun flagsAToothWhoseEdgeIsFarAboveTheArch() {
         val segments = listOf(
             ToothSegment(10, 28, 5, 30, 28, 0xFFF0EAE0.toInt(), 0.9f, 0.9f),
-            ToothSegment(32, 50, 5, 30, 20, 0xFFF0EAE0.toInt(), 0.9f, 0.9f),
+            ToothSegment(32, 50, 5, 30, 14, 0xFFF0EAE0.toInt(), 0.9f, 0.9f),
             ToothSegment(54, 72, 5, 30, 28, 0xFFF0EAE0.toInt(), 0.9f, 0.9f),
-            ToothSegment(76, 94, 5, 30, 28, 0xFFF0EAE0.toInt(), 0.9f, 0.9f)
+            ToothSegment(76, 94, 5, 30, 28, 0xFFF0EAE0.toInt(), 0.9f, 0.9f),
+            ToothSegment(98, 116, 5, 30, 28, 0xFFF0EAE0.toInt(), 0.9f, 0.9f)
         )
         val arch = estimator.estimate(segments, emptyList(), 5, 30)
         val broken = detector.detect(segments, arch)
