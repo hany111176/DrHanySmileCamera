@@ -83,42 +83,62 @@ class ToothDetectionEngine {
             return Result(emptyList(), bandTop, bandBottom, spanLeft, spanRight)
         }
 
-        val boundaries = findBoundaries(image, mask, bandTop, bandBottom, spanLeft, spanRight)
+        // Teeth form contiguous covered columns; a wide dark socket separates two runs and must
+        // stay a gap instead of being merged into one long "tooth".
+        val runs = coverageRuns(columnCount, spanLeft, spanRight, minColumn)
+        if (runs.isEmpty()) {
+            return Result(emptyList(), bandTop, bandBottom, spanLeft, spanRight)
+        }
         val segments = ArrayList<ToothSegment>()
-        for (i in 0 until boundaries.size - 1) {
-            val segLeft = boundaries[i]
-            val segRight = boundaries[i + 1]
-            if (segRight - segLeft < 2) continue
-            var sumColor = 0L
-            var colorSamples = 0
-            var coveredColumns = 0
-            var edge = bandTop
-            for (x in segLeft until segRight) {
-                if (columnCount[x] >= minColumn) coveredColumns++
-                if (columnBottom[x] > edge) edge = columnBottom[x]
-                for (y in bandTop..bandBottom) {
-                    if (mask.isTooth(x, y, 180)) {
-                        sumColor += image.argbAt(x, y).toLong()
-                        colorSamples++
-                    }
+        for (run in runs) {
+            val boundaries = boundariesWithinRun(image, mask, bandTop, bandBottom, run.first, run.second)
+            for (i in 0 until boundaries.size - 1) {
+                val segLeft = boundaries[i]
+                val segRight = boundaries[i + 1]
+                if (segRight - segLeft < 2) continue
+                var coveredColumns = 0
+                var edge = bandTop
+                for (x in segLeft until segRight) {
+                    if (columnCount[x] >= minColumn) coveredColumns++
+                    if (columnBottom[x] > edge) edge = columnBottom[x]
                 }
-            }
-            if (colorSamples == 0) continue
-            val meanColor = averageColor(image, segLeft, segRight, bandTop, bandBottom, mask)
-            segments.add(
-                ToothSegment(
-                    left = segLeft,
-                    right = segRight,
-                    top = bandTop,
-                    bottom = bandBottom,
-                    edgeY = edge,
-                    meanColor = meanColor,
-                    coverage = coveredColumns.toFloat() / (segRight - segLeft).toFloat(),
-                    confidence = (coveredColumns.toFloat() / (segRight - segLeft).toFloat()).coerceIn(0f, 1f)
+                val coverage = coveredColumns.toFloat() / (segRight - segLeft).toFloat()
+                segments.add(
+                    ToothSegment(
+                        left = segLeft,
+                        right = segRight,
+                        top = bandTop,
+                        bottom = bandBottom,
+                        edgeY = edge,
+                        meanColor = averageColor(image, segLeft, segRight, bandTop, bandBottom, mask),
+                        coverage = coverage,
+                        confidence = coverage.coerceIn(0f, 1f)
+                    )
                 )
-            )
+            }
         }
         return Result(segments, bandTop, bandBottom, spanLeft, spanRight)
+    }
+
+    /** Column ranges (end exclusive) where enough of the band is tooth, separated by real gaps. */
+    private fun coverageRuns(
+        columnCount: IntArray,
+        spanLeft: Int,
+        spanRight: Int,
+        minColumn: Int
+    ): List<Pair<Int, Int>> {
+        val runs = ArrayList<Pair<Int, Int>>()
+        var start = -1
+        for (x in spanLeft..spanRight) {
+            val covered = columnCount[x] >= minColumn
+            if (covered && start < 0) start = x
+            if (!covered && start >= 0) {
+                runs.add(Pair(start, x))
+                start = -1
+            }
+        }
+        if (start >= 0) runs.add(Pair(start, spanRight + 1))
+        return runs.filter { it.second - it.first >= 3 }
     }
 
     private fun averageColor(
@@ -147,19 +167,20 @@ class ToothDetectionEngine {
         return (0xFF shl 24) or ((r / n).toInt() shl 16) or ((g / n).toInt() shl 8) or (b / n).toInt()
     }
 
-    /** Splits the tooth band at the dark vertical lines between neighbouring teeth. */
-    private fun findBoundaries(
+    /** Splits one covered run at the dark vertical lines between neighbouring teeth. */
+    private fun boundariesWithinRun(
         image: DentalImage,
         mask: ToothMask,
         bandTop: Int,
         bandBottom: Int,
-        spanLeft: Int,
-        spanRight: Int
+        runStart: Int,
+        runEnd: Int
     ): List<Int> {
-        val width = spanRight - spanLeft + 1
+        val width = runEnd - runStart
+        if (width < 3) return listOf(runStart, runEnd)
         val profile = FloatArray(width)
         for (i in 0 until width) {
-            val x = spanLeft + i
+            val x = runStart + i
             var sum = 0f
             var n = 0
             for (y in bandTop..bandBottom) {
@@ -171,11 +192,10 @@ class ToothDetectionEngine {
             profile[i] = if (n > 0) sum / n else 0f
         }
         val smoothed = FloatArray(width)
-        val radius = 2
         for (i in 0 until width) {
             var sum = 0f
             var n = 0
-            for (k in -radius..radius) {
+            for (k in -1..1) {
                 val idx = i + k
                 if (idx in 0 until width) {
                     sum += profile[idx]
@@ -184,16 +204,16 @@ class ToothDetectionEngine {
             }
             smoothed[i] = if (n > 0) sum / n else 0f
         }
-
         val minSeparation = (width / MAX_VISIBLE_TEETH).coerceAtLeast(3)
-        val candidates = ArrayList<Int>()
+        val boundaries = ArrayList<Int>()
+        boundaries.add(runStart)
         var last = -minSeparation
-        for (i in 3 until width - 3) {
+        for (i in 2 until width - 2) {
             val local = smoothed[i]
             if (local <= 0f) continue
             var localMean = 0f
             var n = 0
-            for (k in -6..6) {
+            for (k in -4..4) {
                 val idx = i + k
                 if (idx in 0 until width) {
                     localMean += smoothed[idx]
@@ -202,19 +222,14 @@ class ToothDetectionEngine {
             }
             if (n == 0) continue
             localMean /= n
-            val isMin = smoothed[i] < smoothed[i - 2] && smoothed[i] < smoothed[i + 2]
-            val prominence = localMean - local
-            if (isMin && prominence > 6f && abs(i - last) >= minSeparation) {
-                candidates.add(spanLeft + i)
+            val isMin = smoothed[i] <= smoothed[i - 1] && smoothed[i] <= smoothed[i + 1]
+            if (isMin && localMean - local > 5f && i - last >= minSeparation) {
+                boundaries.add(runStart + i)
                 last = i
             }
         }
-
-        val boundaries = ArrayList<Int>()
-        boundaries.add(spanLeft)
-        boundaries.addAll(candidates)
-        boundaries.add(spanRight + 1)
-        return boundaries
+        boundaries.add(runEnd)
+        return boundaries.distinct().sorted()
     }
 
     companion object {

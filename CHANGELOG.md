@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.4
+
+- A wide dark socket no longer merges the teeth on either side into one long segment: the
+  detector now splits the band into covered runs and only looks for contact lines inside a run.
+  That is what makes a missing tooth measurable as a gap again.
+- Added an end-to-end test that walks normalised landmarks -> crop polygon -> mask -> segments ->
+  missing slot on a synthetic mouth, the exact chain that was broken.
+
 ## 0.3.3
 
 Fixes the effect never appearing even with the camera running.
