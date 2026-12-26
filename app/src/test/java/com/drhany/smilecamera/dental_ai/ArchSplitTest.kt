@@ -41,13 +41,13 @@ class ArchSplitTest {
             "upper segments must not reach into the lower arch",
             result.segments.all { it.bottom < result.lowerBandTop }
         )
-        val missing = MissingToothDetector().detect(
+        val missing = ArchGapEstimator().estimate(
             result.segments,
             mask,
             image,
             result.bandTop,
             result.bandBottom
-        )
+        ).slots
         println(
             "OPEN MOUTH COUNTERS: teeth=${result.segments.size} gaps=${missing.size} " +
                 "lowerTeeth=${result.lowerSegments.size} band=${result.bandTop}..${result.bandBottom} " +

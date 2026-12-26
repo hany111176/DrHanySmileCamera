@@ -15,8 +15,8 @@ android {
         applicationId = "com.drhany.smilecamera"
         minSdk = 24
         targetSdk = 34
-        versionCode = 36
-        versionName = "0.3.6"
+        versionCode = 37
+        versionName = "0.4.0"
         vectorDrawables { useSupportLibrary = true }
     }
 

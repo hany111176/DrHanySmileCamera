@@ -3,7 +3,7 @@ package com.drhany.smilecamera.tests
 import com.drhany.smilecamera.dental_ai.DentalImage
 import com.drhany.smilecamera.dental_ai.DentalSegmentation
 import com.drhany.smilecamera.dental_ai.FloatPoint
-import com.drhany.smilecamera.dental_ai.MissingToothDetector
+import com.drhany.smilecamera.dental_ai.ArchGapEstimator
 import com.drhany.smilecamera.dental_ai.PixelBounds
 import com.drhany.smilecamera.dental_ai.RoiMapping
 import com.drhany.smilecamera.dental_ai.ToothDetectionEngine
@@ -56,13 +56,13 @@ class PipelineEndToEndTest {
         assertTrue("the mask must not be empty (was $maskPixels px)", maskPixels > 500)
         val detection = ToothDetectionEngine().detect(mask, roiImage, polygon)
         assertTrue("expected teeth on both sides of the socket", detection.segments.size >= 2)
-        val missing = MissingToothDetector().detect(
+        val missing = ArchGapEstimator().estimate(
             detection.segments,
             mask,
             roiImage,
             detection.bandTop,
             detection.bandBottom
-        )
+        ).slots
         assertTrue(
             "expected the socket to be detected as a missing tooth. segments=" +
                 detection.segments.joinToString { "${it.left}-${it.right} w=${it.width}" } +

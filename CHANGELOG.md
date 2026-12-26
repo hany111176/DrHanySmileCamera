@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.0
+
+- The dental pipeline is now a set of independent modules: mouth region, enamel segmentation,
+  tooth detection, gap estimation, broken-tooth estimation, arch geometry, and rendering. The
+  Android class is only an adapter; the same pipeline runs in a JVM harness on real photographs.
+- Tooth detection works from the enamel mask instead of raw brightness. Row coverage finds the
+  arch bands (two of them when the mouth is open, one when it is closed, and a saddle splits a band
+  that holds both arches), column coverage finds the teeth, contact lines split them, a run that is
+  too wide for one tooth is split at its deepest dips, and an empty socket breaks the arch so no
+  tooth can be measured across a hole.
+- A missing tooth is reported only when three measurements agree: the space is wider than a third
+  of a tooth, the enamel mask does not cover it, and it is darker than the enamel on both sides.
+  A diastema and a healthy low-contrast tooth are no longer filled.
+- Broken edges are found against an arch fitted to the healthy teeth, with one outlier rejection
+  pass, instead of against the immediate neighbours.
+- The reconstruction is drawn as a real tooth shape: tapered crown, cervical-to-incisal gradient,
+  interproximal contact shadow, specular streak, feathered margin, shaded from the two teeth next
+  to the slot.
+- Losing the face now clears every face dependent number and the patch on the same frame, so no
+  count or drawn tooth survives the face.
+- The heavy stages run on a worker thread that drops frames while it is busy; the camera thread
+  never waits for them.
+- New: a JVM harness (`RealMouthHarnessTest`) that runs the real pipeline on real mouth photographs
+  and writes before/after images for the missing-tooth, broken-tooth, normal, diastema, low-light
+  and facial-hair cases.
+
 ## 0.3.6
 
 - The mouth is split into an upper and a lower arch before counting. An open mouth used to be read

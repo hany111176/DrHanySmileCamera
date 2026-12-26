@@ -9,3 +9,6 @@ captures/
 .cxx/
 # The face landmark model is downloaded at build time, never committed
 app/src/main/assets/face_landmarker.task
+
+# sample photographs used by the JVM harness (third-party images)
+harness/samples/

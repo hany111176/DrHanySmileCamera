@@ -13,6 +13,9 @@ import com.drhany.smilecamera.camera.CameraFrameProcessor
 import com.drhany.smilecamera.camera.CameraManager
 import com.drhany.smilecamera.camera.Lens
 import com.drhany.smilecamera.dental_ai.DentalReconstructionEngine
+import com.drhany.smilecamera.dental_ai.FaceGate
+import com.drhany.smilecamera.dental_ai.PixelBounds
+import com.drhany.smilecamera.dental_ai.TemporalSmoother
 import com.drhany.smilecamera.dental_ai.WhiteningEngine
 import com.drhany.smilecamera.effects.DentalEffects
 import com.drhany.smilecamera.effects.DentalMode
@@ -55,6 +58,12 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
     private val performance = PerformanceMonitor()
     private val modelManager = DentalModelManager(application)
     private val processingThrottle = FrameThrottle(PROCESS_INTERVAL_MS)
+    private val gate = FaceGate()
+    private val smoother = TemporalSmoother()
+
+    /** One worker for the heavy stages: the camera thread never waits for them. */
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private var previewView: PreviewView? = null
     private var lifecycleOwner: LifecycleOwner? = null
@@ -66,7 +75,26 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
     private var framesProcessed = 0L
 
     val analyzer = ImageAnalysis.Analyzer { image: ImageProxy ->
-        processFrame(image)
+        // The analyzer runs on CameraX's single analysis thread. Handing the work to a worker and
+        // dropping frames while it is busy keeps the preview smooth: a slow frame can no longer
+        // queue up behind it and drag the whole camera down to one frame per second.
+        if (!busy.compareAndSet(false, true)) {
+            try {
+                image.close()
+            } catch (t: Throwable) {
+                // already closed
+            }
+            return@Analyzer
+        }
+        worker.execute {
+            try {
+                processFrame(image)
+            } catch (t: Throwable) {
+                state.update { it.copy(status = "Frame skipped: " + (t.message ?: "processing error")) }
+            } finally {
+                busy.set(false)
+            }
+        }
     }
 
     fun attachPreview(view: PreviewView) {
@@ -153,27 +181,38 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                 tracking.analyze(bitmap, timestamp)
             }
             if (!processingThrottle.shouldRun(timestamp)) return
-            mouth = tracking.latestFrame().mouth
+
             val current = state.value
-            val region = mouth
-            if (region == null) {
+            val gateState = gate.evaluate(tracking.latestFrame(), System.currentTimeMillis())
+            if (!gateState.present) {
+                // No face means no measurements. Every face dependent number and the patch are
+                // cleared on this frame, so nothing from the last face stays on screen.
+                smoother.reset()
                 state.update {
                     it.copy(
                         fps = performance.fps,
                         quality = performance.qualityLabel(),
                         faceDetected = false,
+                        mouthOpenness = 0f,
                         patch = null,
+                        patchRoi = PixelBounds(0, 0, 0, 0),
+                        measuredTeeth = 0,
+                        missingTeeth = 0,
+                        brokenTeeth = 0,
+                        maskPixels = 0,
+                        whitenedPixels = 0,
                         framesProcessed = framesProcessed,
                         frameLuma = luma,
                         status = if (luma < LOW_LIGHT_LUMA) {
                             "Low light (luma ${luma.toInt()}) - move somewhere brighter"
                         } else {
-                            "No face detected - look straight at the camera"
+                            gateState.reason ?: "No face detected - look straight at the camera"
                         }
                     )
                 }
                 return
             }
+            val region = gateState.mouth ?: return
             if (!current.restorationRunning || !trackingReady) {
                 state.update {
                     it.copy(
@@ -182,7 +221,9 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                         faceDetected = true,
                         mouthOpenness = region.openness,
                         patch = null,
+                        patchRoi = PixelBounds(0, 0, 0, 0),
                         framesProcessed = framesProcessed,
+                        frameLuma = luma,
                         status = if (!trackingReady) "Preview only - face model unavailable" else "Restoration paused"
                     )
                 }
@@ -190,39 +231,41 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
             }
             val params = DentalEffects.of(current.mode).params(current.intensity, current.customization)
             val output = engine.reconstruct(bitmap, region, params, current.customization)
+            val smoothed = smoother.update(
+                TemporalSmoother.Snapshot(
+                    teeth = output.measuredTeeth,
+                    missing = output.missingTeeth,
+                    broken = output.brokenTeeth
+                )
+            )
+            val wantsFill = smoothed.missing + smoothed.broken > 0
+            val patch = if (wantsFill || output.whitenedPixels > 0) output.patch else null
             state.update {
                 it.copy(
                     fps = performance.fps,
                     quality = performance.qualityLabel(),
                     faceDetected = true,
                     mouthOpenness = region.openness,
-                    patch = if (it.showOriginal) null else output.patch,
-                    patchRoi = output.roi,
+                    patch = if (it.showOriginal) null else patch,
+                    patchRoi = if (patch != null) output.roi else PixelBounds(0, 0, 0, 0),
                     frameWidth = bitmap.width,
                     frameHeight = bitmap.height,
                     frameLuma = luma,
-                    measuredTeeth = output.measuredTeeth,
+                    measuredTeeth = smoothed.teeth,
                     whitenedPixels = output.whitenedPixels,
                     maskPixels = output.maskPixels,
                     framesProcessed = framesProcessed,
-                    missingTeeth = output.missingTeeth,
-                    brokenTeeth = output.brokenTeeth,
+                    missingTeeth = smoothed.missing,
+                    brokenTeeth = smoothed.broken,
                     status = if (luma < LOW_LIGHT_LUMA) {
                         "Low light (luma ${luma.toInt()}) - move somewhere brighter"
-                    } else output.reason ?: if (params.whiten) {
-                        val label = WhiteningEngine.label(current.intensity)
-                        if (output.whitenedPixels > 0) {
-                            "Whitening ${(current.intensity * 100).toInt()}% ($label) - ${output.whitenedPixels} px"
-                        } else {
-                            "No teeth in view - smile so the enamel is visible"
-                        }
                     } else {
-                        statusFor(output.measuredTeeth, output.missingTeeth, output.brokenTeeth)
+                        output.reason ?: statusFor(smoothed.teeth, smoothed.missing, smoothed.broken)
                     }
                 )
             }
         } catch (t: Throwable) {
-            state.update { it.copy(status = "Frame skipped: ${t.message ?: "processing error"}") }
+            state.update { it.copy(status = "Frame skipped: " + (t.message ?: "processing error")) }
         } finally {
             try {
                 image.close()
@@ -336,6 +379,7 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
     override fun onCleared() {
         super.onCleared()
         cameraManager.stop()
+        worker.shutdownNow()
         tracking.close()
         engine.release()
         lastFrame = null

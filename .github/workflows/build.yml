@@ -65,21 +65,21 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/DrHanySmileCamera-0.3.6-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk out/DrHanySmileCamera-0.4.0-debug.apk
           ls -l out
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: DrHanySmileCamera-0.3.0-debug-apk
-          path: out/DrHanySmileCamera-0.3.6-debug.apk
+          path: out/DrHanySmileCamera-0.4.0-debug.apk
 
       - name: Publish GitHub Release (only after a green build)
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.6
-          name: Dr Hany Smile Camera v0.3.6
+          tag_name: v0.4.0
+          name: Dr Hany Smile Camera v0.4.0
           body: |
             Real-time teeth whitening.
             - Per-pixel whitening inside a feathered tooth mask: selective brightening of the smooth
@@ -87,6 +87,24 @@ jobs:
             - Intensity 0/25/50/75/100%, 0% leaves the frame untouched.
             - Front camera, correct rotation and mirroring, landmark-to-preview mapping.
             - Before/after comparison, capture and save, camera switch, reset.
+            - v0.4.0: the pipeline is split into independent modules (mouth region, segmentation,
+              tooth detection, gap estimation, broken-tooth estimation, arch geometry, rendering),
+              and the tooth detection now works from the enamel mask instead of raw brightness:
+              row coverage finds the arch bands, column coverage finds the teeth, contact lines
+              split them, and a socket breaks the arch so a hole cannot be measured across.
+            - v0.4.0: a missing tooth is only reported when three measurements agree (the space is
+              wider than a third of a tooth, the enamel mask does not cover it, and it is darker
+              than the enamel on both sides), so healthy teeth and narrow diastemas are not filled.
+            - v0.4.0: broken edges are found against an arch fitted to the healthy teeth with one
+              outlier rejection pass.
+            - v0.4.0: the reconstruction is drawn as a real tooth shape - tapered crown, cervical
+              to incisal gradient, interproximal shadow, specular streak and feathered margin -
+              shaded from the two teeth beside the slot.
+            - v0.4.0: when the face is lost every face dependent number and the patch are cleared
+              on that frame, and the heavy stages run on a worker that drops frames instead of
+              queueing them, so the preview keeps its own frame rate.
+            - v0.4.0: a JVM harness runs this exact pipeline on real mouth photographs and writes
+              the before/after images (see the release notes and the repository README).
             - v0.3.6: the upper and lower teeth are separated before counting, so an open mouth no
               longer merges both arches into one strip; the counters now read "N teeth found -
               M gap(s) - K broken" and the gap search runs on the upper arch only.
@@ -100,4 +118,4 @@ jobs:
               settings, and the front camera falls back to the back camera.
             - Unit tests for the whitening maths, mask boundaries, coordinate mapping, rotation,
               mirroring, intensity and the no-face case.
-          files: out/DrHanySmileCamera-0.3.6-debug.apk
+          files: out/DrHanySmileCamera-0.4.0-debug.apk
