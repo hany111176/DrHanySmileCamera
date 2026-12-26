@@ -37,12 +37,22 @@ class ArchSplitTest {
         assertTrue("expected an arch split", result.archSplit)
         assertTrue("lower arch should be measured too", result.lowerSegments.isNotEmpty())
         assertTrue("upper arch must split around the gap", result.segments.size >= 2)
+        assertTrue(
+            "upper segments must not reach into the lower arch",
+            result.segments.all { it.bottom < result.lowerBandTop }
+        )
         val missing = MissingToothDetector().detect(
             result.segments,
             mask,
             image,
             result.bandTop,
             result.bandBottom
+        )
+        println(
+            "OPEN MOUTH COUNTERS: teeth=${result.segments.size} gaps=${missing.size} " +
+                "lowerTeeth=${result.lowerSegments.size} band=${result.bandTop}..${result.bandBottom} " +
+                "lowerBand=${result.lowerBandTop}..${result.lowerBandBottom} " +
+                "upperWidths=${result.segments.map { it.right - it.left }}"
         )
         assertTrue("the gap between the two upper teeth must be detected", missing.isNotEmpty())
         assertEquals(SlotKind.MISSING, missing.first().kind)

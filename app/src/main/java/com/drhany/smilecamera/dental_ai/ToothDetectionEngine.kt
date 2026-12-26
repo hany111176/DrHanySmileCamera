@@ -115,7 +115,7 @@ class ToothDetectionEngine {
         }
         val segments = ArrayList<ToothSegment>()
         for (run in runs) {
-            val boundaries = boundariesWithinRun(image, mask, bandTop, bandBottom, run.first, run.second)
+            val boundaries = boundariesWithinRun(image, mask, bandTop, upperBottom, run.first, run.second)
             for (i in 0 until boundaries.size - 1) {
                 val segLeft = boundaries[i]
                 val segRight = boundaries[i + 1]
@@ -132,9 +132,9 @@ class ToothDetectionEngine {
                         left = segLeft,
                         right = segRight,
                         top = bandTop,
-                        bottom = bandBottom,
+                        bottom = upperBottom,
                         edgeY = edge,
-                        meanColor = averageColor(image, segLeft, segRight, bandTop, bandBottom, mask),
+                        meanColor = averageColor(image, segLeft, segRight, bandTop, upperBottom, mask),
                         coverage = coverage,
                         confidence = coverage.coerceIn(0f, 1f)
                     )
