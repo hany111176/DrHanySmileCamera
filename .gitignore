@@ -1,0 +1,11 @@
+*.iml
+.gradle/
+local.properties
+.idea/
+.DS_Store
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+# The face landmark model is downloaded at build time, never committed
+app/src/main/assets/face_landmarker.task

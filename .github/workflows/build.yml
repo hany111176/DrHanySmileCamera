@@ -1,0 +1,57 @@
+name: Build DrHanySmileCamera APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Fetch the face landmark model (pinned checksum)
+        run: |
+          set -euo pipefail
+          URL="https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+          EXPECTED="64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+          mkdir -p app/src/main/assets
+          curl -fsSL "$URL" -o app/src/main/assets/face_landmarker.task
+          ACTUAL=$(sha256sum app/src/main/assets/face_landmarker.task | awk '{print $1}')
+          echo "expected=$EXPECTED"
+          echo "actual  =$ACTUAL"
+          test "$EXPECTED" = "$ACTUAL"
+          ls -l app/src/main/assets
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace --console=plain
+
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --stacktrace --console=plain
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk out/DrHanySmileCamera-0.2.0-debug.apk
+          ls -l out
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DrHanySmileCamera-0.2.0-debug-apk
+          path: out/DrHanySmileCamera-0.2.0-debug.apk

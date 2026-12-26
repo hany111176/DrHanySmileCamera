@@ -1,0 +1,83 @@
+package com.drhany.smilecamera.dental_ai
+
+import kotlin.math.roundToInt
+
+/**
+ * Separates teeth from gums and the dark oral cavity inside the inner-lip polygon.
+ *
+ * Teeth are the bright, low-saturation class of the mouth region, so the split threshold is
+ * computed per frame with Otsu's method on the luminance histogram of the polygon interior.
+ * A fixed threshold would fail under different lighting.
+ */
+class DentalSegmentation {
+
+    fun segment(image: DentalImage, mouth: Polygon): ToothMask {
+        val b = mouth.bounds
+        val width = image.width
+        val height = image.height
+        val confidence = IntArray(width * height)
+
+        val hist = IntArray(BINS)
+        var samples = 0
+        val top = b.top.coerceAtLeast(0)
+        val bottom = b.bottom.coerceAtMost(height)
+        val left = b.left.coerceAtLeast(0)
+        val right = b.right.coerceAtMost(width)
+        for (y in top until bottom) {
+            for (x in left until right) {
+                if (!mouth.contains(x + 0.5f, y + 0.5f)) continue
+                val bin = ((image.lum(x, y) / 255f) * (BINS - 1)).roundToInt().coerceIn(0, BINS - 1)
+                hist[bin]++
+                samples++
+            }
+        }
+        if (samples < MIN_SAMPLES) {
+            return ToothMask(width, height, confidence, 0f)
+        }
+        val otsu = otsuThreshold(hist, samples)
+        val threshold = (otsu * 255f).coerceIn(60f, 235f)
+
+        for (y in top until bottom) {
+            for (x in left until right) {
+                if (!mouth.contains(x + 0.5f, y + 0.5f)) continue
+                val lum = image.lum(x, y)
+                val sat = image.sat(x, y)
+                val bright = ((lum - threshold) / 45f).coerceIn(0f, 1f)
+                val desaturated = ((MAX_TOOTH_SATURATION - sat) / 0.18f).coerceIn(0f, 1f)
+                val value = (bright * 0.75f + desaturated * 0.25f) * 255f
+                confidence[y * width + x] = value.roundToInt().coerceIn(0, 255)
+            }
+        }
+        return ToothMask(width, height, confidence, threshold)
+    }
+
+    private fun otsuThreshold(hist: IntArray, total: Int): Float {
+        var sum = 0.0
+        for (i in 0 until BINS) sum += i.toDouble() * hist[i]
+        var sumB = 0.0
+        var wB = 0
+        var best = 0.0
+        var bestBin = BINS / 2
+        for (i in 0 until BINS) {
+            wB += hist[i]
+            if (wB == 0) continue
+            val wF = total - wB
+            if (wF == 0) break
+            sumB += i.toDouble() * hist[i]
+            val mB = sumB / wB
+            val mF = (sum - sumB) / wF
+            val between = wB.toDouble() * wF * (mB - mF) * (mB - mF)
+            if (between > best) {
+                best = between
+                bestBin = i
+            }
+        }
+        return bestBin.toFloat() / (BINS - 1)
+    }
+
+    companion object {
+        private const val BINS = 64
+        private const val MIN_SAMPLES = 200
+        const val MAX_TOOTH_SATURATION = 0.45f
+    }
+}
