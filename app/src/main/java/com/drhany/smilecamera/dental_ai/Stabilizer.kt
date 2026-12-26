@@ -47,6 +47,9 @@ class Stabilizer(
         var absolute: ToothSlot? = null
     )
 
+    /** Proportions remembered from an earlier session, used as the starting point of a new lock. */
+    private var seed: ToothProfile? = null
+
     private val locked = ArrayList<Locked>()
     private var frame = 0L
     private var lastDetectionFrame = -1_000L
@@ -60,6 +63,32 @@ class Stabilizer(
     /** SEARCH until a tooth is confirmed, LOCKED while the drawn tooth is held in mouth space. */
     var state: StabilizerState = StabilizerState.SEARCH
         private set
+
+    fun seed(profile: ToothProfile?) {
+        seed = profile
+    }
+
+    /** The confirmed proportions of the teeth currently locked, or null when nothing is locked. */
+    fun profile(): ToothProfile? {
+        if (locked.isEmpty()) return null
+        val width = locked.map { it.nw }.average().toFloat()
+        val height = locked.map { it.nh }.average().toFloat()
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        for (lock in locked) {
+            r += (lock.color shr 16) and 0xFF
+            g += (lock.color shr 8) and 0xFF
+            b += lock.color and 0xFF
+        }
+        val n = locked.size
+        return ToothProfile(
+            widthRatio = width,
+            heightRatio = height,
+            color = (0xFF shl 24) or ((r / n).toInt() shl 16) or ((g / n).toInt() shl 8) or (b / n).toInt(),
+            samples = n
+        )
+    }
 
     fun reset() {
         locked.clear()
@@ -149,14 +178,32 @@ class Stabilizer(
                 lock.confidence = lock.confidence + (slot.confidence - lock.confidence) * alpha
                 lock.missed = 0
             } else {
+                // A brand new lock starts from what this face measured before, so the first frames
+                // already show a tooth of the right size and shade instead of the socket's.
+                val hint = seed
+                val seededWidth = if (hint != null && hint.samples >= 2) {
+                    (nw + hint.widthRatio) / 2f
+                } else {
+                    nw
+                }
+                val seededHeight = if (hint != null && hint.samples >= 2) {
+                    (nh + hint.heightRatio) / 2f
+                } else {
+                    nh
+                }
+                val seededColor = if (hint != null && hint.samples >= 2) {
+                    blendColor(hint.color, slot.color)
+                } else {
+                    slot.color
+                }
                 locked.add(
                     Locked(
                         nx = nx,
                         ny = ny,
-                        nw = nw,
-                        nh = nh,
+                        nw = seededWidth,
+                        nh = seededHeight,
                         kind = slot.kind,
-                        color = slot.color,
+                        color = seededColor,
                         confidence = slot.confidence,
                         bornFrame = frame
                     )

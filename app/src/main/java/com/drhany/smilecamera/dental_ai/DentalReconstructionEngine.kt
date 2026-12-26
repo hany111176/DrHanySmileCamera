@@ -71,6 +71,14 @@ class DentalReconstructionEngine {
         )
     }
 
+    /** Gives the stabilizer the proportions remembered from an earlier session. */
+    fun seedProfile(profile: ToothProfile?) {
+        pipeline.seedProfile(profile)
+    }
+
+    /** The proportions the current lock confirmed, ready to be stored. */
+    fun confirmedProfile(): ToothProfile? = pipeline.confirmedProfile()
+
     /** Clears the locked teeth; used when the face is lost or the mouth closes. */
     fun resetStabilization() {
         pipeline.resetStabilization()

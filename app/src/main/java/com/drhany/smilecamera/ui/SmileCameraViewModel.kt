@@ -28,6 +28,7 @@ import com.drhany.smilecamera.utils.FrameThrottle
 import com.drhany.smilecamera.utils.ImageProcessingUtils
 import com.drhany.smilecamera.utils.ImageSaver
 import com.drhany.smilecamera.utils.PerformanceMonitor
+import com.drhany.smilecamera.utils.ToothProfileStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +57,8 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
     private val engine = DentalReconstructionEngine()
     private val frameProcessor = CameraFrameProcessor()
     private val performance = PerformanceMonitor()
+    private val profileStore = ToothProfileStore(application)
+    private var savedProfileSamples = -1
     private val modelManager = DentalModelManager(application)
     private val processingThrottle = FrameThrottle(PROCESS_INTERVAL_MS)
     private val gate = FaceGate()
@@ -94,6 +97,15 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
             } finally {
                 busy.set(false)
             }
+        }
+    }
+
+    init {
+        // The proportions this face confirmed last time are the starting point for this one.
+        val saved = profileStore.load()
+        if (saved != null) {
+            engine.seedProfile(saved)
+            savedProfileSamples = saved.samples
         }
     }
 
@@ -242,6 +254,7 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                     broken = output.brokenTeeth
                 )
             )
+            persistProfileIfConfirmed(output.lockedFrames, output.stabilized)
             val wantsFill = smoothed.missing + smoothed.broken > 0
             val patch = if (wantsFill || output.whitenedPixels > 0) output.patch else null
             state.update {
@@ -280,6 +293,15 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                 // nothing useful to do if the proxy is already closed
             }
         }
+    }
+
+    /** Stores the confirmed proportions once a lock has held for a while, not on every frame. */
+    private fun persistProfileIfConfirmed(lockedFrames: Int, stabilized: Boolean) {
+        if (!stabilized || lockedFrames < PROFILE_SAVE_AFTER_FRAMES) return
+        val profile = engine.confirmedProfile() ?: return
+        if (profile.samples == savedProfileSamples) return
+        profileStore.save(profile)
+        savedProfileSamples = profile.samples
     }
 
     private fun statusFor(measured: Int, missing: Int, broken: Int): String = when {
@@ -394,6 +416,9 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
 
     companion object {
         private const val PROCESS_INTERVAL_MS = 66L
+
+        /** How long a lock has to hold before its proportions are worth keeping. */
+        private const val PROFILE_SAVE_AFTER_FRAMES = 20
 
         /** Below this mean luma the frame is too dark for the enamel to be measured reliably. */
         const val LOW_LIGHT_LUMA = 55f

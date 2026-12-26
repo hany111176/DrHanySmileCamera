@@ -189,6 +189,14 @@ class DentalPipeline(
         )
     }
 
+    /** Gives the stabilizer the proportions remembered from an earlier session. */
+    fun seedProfile(profile: ToothProfile?) {
+        stabilizer?.seed(profile)
+    }
+
+    /** The proportions the current lock confirmed, ready to be stored. */
+    fun confirmedProfile(): ToothProfile? = stabilizer?.profile()
+
     /** Clears the locked teeth. Called when the face is lost or the mouth closes. */
     fun resetStabilization() {
         stabilizer?.reset()
