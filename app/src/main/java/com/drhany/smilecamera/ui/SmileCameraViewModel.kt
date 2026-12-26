@@ -141,9 +141,10 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
         try {
             val bitmap = frameProcessor.toBitmap(image)
             if (bitmap == null) {
-                state.update { it.copy(status = "Frame could not be read") }
+                state.update { it.copy(status = frameProcessor.lastError ?: "Frame could not be read") }
                 return
             }
+            val luma = frameProcessor.meanLuma(bitmap)
             val timestamp = image.imageInfo.timestamp / 1_000_000L
             framesProcessed++
             performance.onFrame(timestamp)
@@ -163,7 +164,12 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                         faceDetected = false,
                         patch = null,
                         framesProcessed = framesProcessed,
-                        status = "No face detected - look straight at the camera"
+                        frameLuma = luma,
+                        status = if (luma < LOW_LIGHT_LUMA) {
+                            "Low light (luma ${luma.toInt()}) - move somewhere brighter"
+                        } else {
+                            "No face detected - look straight at the camera"
+                        }
                     )
                 }
                 return
@@ -194,13 +200,16 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                     patchRoi = output.roi,
                     frameWidth = bitmap.width,
                     frameHeight = bitmap.height,
+                    frameLuma = luma,
                     measuredTeeth = output.measuredTeeth,
                     whitenedPixels = output.whitenedPixels,
                     maskPixels = output.maskPixels,
                     framesProcessed = framesProcessed,
                     missingTeeth = output.missingTeeth,
                     brokenTeeth = output.brokenTeeth,
-                    status = output.reason ?: if (params.whiten) {
+                    status = if (luma < LOW_LIGHT_LUMA) {
+                        "Low light (luma ${luma.toInt()}) - move somewhere brighter"
+                    } else output.reason ?: if (params.whiten) {
                         val label = WhiteningEngine.label(current.intensity)
                         if (output.whitenedPixels > 0) {
                             "Whitening ${(current.intensity * 100).toInt()}% ($label) - ${output.whitenedPixels} px"
@@ -334,5 +343,8 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
 
     companion object {
         private const val PROCESS_INTERVAL_MS = 45L
+
+        /** Below this mean luma the frame is too dark for the enamel to be measured reliably. */
+        const val LOW_LIGHT_LUMA = 55f
     }
 }

@@ -65,21 +65,21 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/DrHanySmileCamera-0.3.4-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk out/DrHanySmileCamera-0.3.5-debug.apk
           ls -l out
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: DrHanySmileCamera-0.3.0-debug-apk
-          path: out/DrHanySmileCamera-0.3.4-debug.apk
+          path: out/DrHanySmileCamera-0.3.5-debug.apk
 
       - name: Publish GitHub Release (only after a green build)
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.4
-          name: Dr Hany Smile Camera v0.3.4
+          tag_name: v0.3.5
+          name: Dr Hany Smile Camera v0.3.5
           body: |
             Real-time teeth whitening.
             - Per-pixel whitening inside a feathered tooth mask: selective brightening of the smooth
@@ -87,12 +87,12 @@ jobs:
             - Intensity 0/25/50/75/100%, 0% leaves the frame untouched.
             - Front camera, correct rotation and mirroring, landmark-to-preview mapping.
             - Before/after comparison, capture and save, camera switch, reset.
-            - v0.3.4: fixed the mouth polygon being mapped with the crop size instead of frame
+            - v0.3.5: fixed the mouth polygon being mapped with the crop size instead of frame
               pixels, which left the mask empty and the effect invisible; monotonic MediaPipe
               timestamps; on-screen counters for frames, face, mask pixels, slots and patch size.
-            - v0.3.4: camera permission is requested automatically on first launch, the preview is
+            - v0.3.5: camera permission is requested automatically on first launch, the preview is
               bound only after the surface exists, camera failures are shown with Retry and app
               settings, and the front camera falls back to the back camera.
             - Unit tests for the whitening maths, mask boundaries, coordinate mapping, rotation,
               mirroring, intensity and the no-face case.
-          files: out/DrHanySmileCamera-0.3.4-debug.apk
+          files: out/DrHanySmileCamera-0.3.5-debug.apk

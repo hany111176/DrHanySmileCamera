@@ -277,7 +277,7 @@ fun MainCameraScreen(
             }
             val patchSize = state.patch?.let { "${it.width}x${it.height}" } ?: "-"
             Text(
-                text = "frames ${state.framesProcessed} | face ${if (state.faceDetected) "yes" else "no"} | mask ${state.maskPixels} px | slots ${state.missingTeeth}/${state.brokenTeeth} | patch $patchSize",
+                text = "frames ${state.framesProcessed} | face ${if (state.faceDetected) "yes" else "no"} | mask ${state.maskPixels} px | slots ${state.missingTeeth}/${state.brokenTeeth} | patch $patchSize | luma ${state.frameLuma.toInt()}",
                 color = Color(0xFF7FB6C8),
                 fontSize = 9.sp,
                 modifier = Modifier.padding(top = 2.dp)

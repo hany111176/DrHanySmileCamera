@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.5
+
+- Frame conversion is now layout-aware: one plane is treated as RGBA, three planes go through a
+  proper BT.601 YUV_420_888 conversion. Reading the Y plane as if it were RGBA is what makes a
+  processed frame look almost black even in good light, and it also starves the tooth mask.
+- The frame is checked before conversion (buffer size, plane count) and a failed conversion now
+  says why on screen instead of silently drawing nothing.
+- Low light is detected: below a mean luma of 55 the screen says "Low light (luma N) - move
+  somewhere brighter" instead of looking broken.
+- The on-screen counters now include the frame luma.
+- Added unit tests for the colour conversion (neutral grey stays grey, white and black are not
+  swapped, yellow and blue keep their direction).
+
 ## 0.3.4
 
 - A wide dark socket no longer merges the teeth on either side into one long segment: the
