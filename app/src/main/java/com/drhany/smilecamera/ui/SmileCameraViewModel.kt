@@ -342,7 +342,7 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     companion object {
-        private const val PROCESS_INTERVAL_MS = 45L
+        private const val PROCESS_INTERVAL_MS = 66L
 
         /** Below this mean luma the frame is too dark for the enamel to be measured reliably. */
         const val LOW_LIGHT_LUMA = 55f

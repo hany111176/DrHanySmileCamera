@@ -130,8 +130,8 @@ class CameraManager(private val context: Context) {
     }
 
     companion object {
-        private const val ANALYSIS_WIDTH = 1280
-        private const val ANALYSIS_HEIGHT = 720
+        private const val ANALYSIS_WIDTH = 640
+        private const val ANALYSIS_HEIGHT = 360
     }
 }
 

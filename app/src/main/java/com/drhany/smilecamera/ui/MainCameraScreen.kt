@@ -284,9 +284,9 @@ fun MainCameraScreen(
             )
             Text(
                 text = if (state.whitenedPixels > 0) {
-                    "Whitening ${state.whitenedPixels} px - measured ${state.measuredTeeth} teeth"
+                    "Whitening ${state.whitenedPixels} px - ${state.measuredTeeth} teeth"
                 } else {
-                    "Measured ${state.measuredTeeth} teeth - missing ${state.missingTeeth} - broken ${state.brokenTeeth}"
+                    "${state.measuredTeeth} teeth found - ${state.missingTeeth} gap(s) - ${state.brokenTeeth} broken"
                 },
                 color = CoolSilver,
                 fontSize = 11.sp,

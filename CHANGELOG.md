@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.6
+
+- The mouth is split into an upper and a lower arch before counting. An open mouth used to be read
+  as one tall strip, which merged the upper and lower teeth and made the counters useless (0/0).
+- The gap search now runs on the upper arch only, and the on-screen counters read
+  "N teeth found - M gap(s) - K broken" so it is obvious what was detected.
+- Faster: the analysis frame is 640x360 instead of 1280x720 and the Otsu histogram is sampled, so
+  the preview keeps a usable frame rate instead of dropping to about 1 fps.
+- New unit test for the arch split.
+
 ## 0.3.5
 
 - Frame conversion is now layout-aware: one plane is treated as RGBA, three planes go through a

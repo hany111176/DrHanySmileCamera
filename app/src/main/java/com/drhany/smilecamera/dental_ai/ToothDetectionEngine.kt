@@ -17,7 +17,11 @@ class ToothDetectionEngine {
         val bandTop: Int,
         val bandBottom: Int,
         val spanLeft: Int,
-        val spanRight: Int
+        val spanRight: Int,
+        val lowerSegments: List<ToothSegment> = emptyList(),
+        val lowerBandTop: Int = 0,
+        val lowerBandBottom: Int = 0,
+        val archSplit: Boolean = false
     )
 
     fun detect(mask: ToothMask, image: DentalImage, mouth: Polygon): Result {
@@ -48,12 +52,31 @@ class ToothDetectionEngine {
         }
         if (peak < MIN_SPAN) return Result(emptyList(), top, bottom, left, right)
 
+        // The band spans every row that carries teeth, so an open mouth keeps both arches inside
+        // it; the dark rows between the arches are found afterwards and used to split it.
         val rowFloor = (peak * 0.35f).toInt()
-        var bandTop = peakRow
-        while (bandTop > top && rowCoverage[bandTop - 1] >= rowFloor) bandTop--
-        var bandBottom = peakRow
-        while (bandBottom < bottom - 1 && rowCoverage[bandBottom + 1] >= rowFloor) bandBottom++
+        var bandTop = -1
+        var bandBottom = -1
+        for (y in top until bottom) {
+            if (rowCoverage[y] >= rowFloor) {
+                if (bandTop < 0) bandTop = y
+                bandBottom = y
+            }
+        }
+        if (bandTop < 0) return Result(emptyList(), top, bottom, left, right)
         val bandHeight = (bandBottom - bandTop + 1).coerceAtLeast(1)
+
+        // With the mouth open the upper and lower teeth are separated by a dark row band. Without
+        // splitting them the two arches merge into one strip and a real gap disappears.
+        var upperBottom = bandBottom
+        var lowerTop = -1
+        var lowerBottom = -1
+        val separator = findArchSeparator(rowCoverage, bandTop, bandBottom, peak)
+        if (separator != null) {
+            upperBottom = separator.first - 1
+            lowerTop = separator.second + 1
+            lowerBottom = bandBottom
+        }
 
         val columnCount = IntArray(image.width)
         val columnTop = IntArray(image.width) { -1 }
@@ -62,7 +85,7 @@ class ToothDetectionEngine {
             var count = 0
             var first = -1
             var last = -1
-            for (y in bandTop..bandBottom) {
+            for (y in bandTop..upperBottom) {
                 if (mask.isTooth(x, y)) {
                     count++
                     if (first < 0) first = y
@@ -74,7 +97,8 @@ class ToothDetectionEngine {
             columnBottom[x] = last
         }
 
-        val minColumn = (bandHeight * 0.30f).toInt().coerceAtLeast(1)
+        val upperHeight = (upperBottom - bandTop + 1).coerceAtLeast(1)
+        val minColumn = (upperHeight * 0.30f).toInt().coerceAtLeast(1)
         var spanLeft = left
         while (spanLeft < right && columnCount[spanLeft] < minColumn) spanLeft++
         var spanRight = right - 1
@@ -117,7 +141,115 @@ class ToothDetectionEngine {
                 )
             }
         }
-        return Result(segments, bandTop, bandBottom, spanLeft, spanRight)
+        val lowerSegments = if (lowerTop in 0..lowerBottom && lowerBottom < image.height) {
+            segmentsForBand(image, mask, lowerTop, lowerBottom, spanLeft, spanRight)
+        } else {
+            emptyList()
+        }
+        return Result(
+            segments = segments,
+            bandTop = bandTop,
+            bandBottom = upperBottom,
+            spanLeft = spanLeft,
+            spanRight = spanRight,
+            lowerSegments = lowerSegments,
+            lowerBandTop = if (lowerTop >= 0) lowerTop else 0,
+            lowerBandBottom = if (lowerBottom >= 0) lowerBottom else 0,
+            archSplit = separator != null
+        )
+    }
+
+    /** Rows inside the band where almost nothing is tooth: the gap between the arches. */
+    private fun findArchSeparator(
+        rowCoverage: IntArray,
+        bandTop: Int,
+        bandBottom: Int,
+        peak: Int
+    ): Pair<Int, Int>? {
+        val threshold = (peak * 0.18f).toInt().coerceAtLeast(1)
+        val minThickness = ((bandBottom - bandTop) * 0.06f).toInt().coerceAtLeast(2)
+        val searchTop = bandTop + (bandBottom - bandTop) / 4
+        val searchBottom = bandBottom - (bandBottom - bandTop) / 4
+        var start = -1
+        var best: Pair<Int, Int>? = null
+        var bestThickness = 0
+        for (y in searchTop..searchBottom) {
+            val empty = rowCoverage[y] < threshold
+            if (empty && start < 0) start = y
+            if (!empty && start >= 0) {
+                val thickness = y - start
+                if (thickness > bestThickness) {
+                    bestThickness = thickness
+                    best = Pair(start, y - 1)
+                }
+                start = -1
+            }
+        }
+        if (start >= 0) {
+            val thickness = searchBottom - start + 1
+            if (thickness > bestThickness) {
+                bestThickness = thickness
+                best = Pair(start, searchBottom)
+            }
+        }
+        return if (best != null && bestThickness >= minThickness) best else null
+    }
+
+    /** Segments for one horizontal band, reused for the upper and the lower arch. */
+    private fun segmentsForBand(
+        image: DentalImage,
+        mask: ToothMask,
+        bandTop: Int,
+        bandBottom: Int,
+        spanLeft: Int,
+        spanRight: Int
+    ): List<ToothSegment> {
+        val bandHeight = (bandBottom - bandTop + 1).coerceAtLeast(1)
+        val columnCount = IntArray(image.width)
+        val columnBottom = IntArray(image.width) { -1 }
+        for (x in spanLeft..spanRight) {
+            var count = 0
+            var last = -1
+            for (y in bandTop..bandBottom) {
+                if (mask.isTooth(x, y)) {
+                    count++
+                    last = y
+                }
+            }
+            columnCount[x] = count
+            columnBottom[x] = last
+        }
+        val minColumn = (bandHeight * 0.30f).toInt().coerceAtLeast(1)
+        val runs = coverageRuns(columnCount, spanLeft, spanRight, minColumn)
+        val segments = ArrayList<ToothSegment>()
+        for (run in runs) {
+            val boundaries = boundariesWithinRun(image, mask, bandTop, bandBottom, run.first, run.second)
+            for (i in 0 until boundaries.size - 1) {
+                val segLeft = boundaries[i]
+                val segRight = boundaries[i + 1]
+                if (segRight - segLeft < 2) continue
+                var coveredColumns = 0
+                var edge = bandTop
+                for (x in segLeft until segRight) {
+                    if (columnCount[x] >= minColumn) coveredColumns++
+                    if (columnBottom[x] > edge) edge = columnBottom[x]
+                }
+                val coverage = coveredColumns.toFloat() / (segRight - segLeft).toFloat()
+                segments.add(
+                    ToothSegment(
+                        left = segLeft,
+                        right = segRight,
+                        top = bandTop,
+                        bottom = bandBottom,
+                        edgeY = edge,
+                        meanColor = averageColor(image, segLeft, segRight, bandTop, bandBottom, mask),
+                        coverage = coverage,
+                        confidence = coverage.coerceIn(0f, 1f)
+                    )
+                )
+            }
+        }
+        return segments
     }
 
     /** Column ranges (end exclusive) where enough of the band is tooth, separated by real gaps. */
