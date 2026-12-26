@@ -13,8 +13,8 @@ class MouthTracker {
 
     fun track(landmarks: List<FloatPoint>, blendshapes: Map<String, Float>): MouthRegion? {
         if (landmarks.size < 468) return null
-        val innerUpper = INNER_UPPER.mapNotNull { landmarks.getOrNull(it) }
-        val innerLower = INNER_LOWER.mapNotNull { landmarks.getOrNull(it) }
+        val innerUpper = INNER_UPPER.toList().mapNotNull { landmarks.getOrNull(it) }
+        val innerLower = INNER_LOWER.toList().mapNotNull { landmarks.getOrNull(it) }
         if (innerUpper.size < 5 || innerLower.size < 5) return null
         val left = landmarks.getOrNull(LEFT_CORNER) ?: return null
         val right = landmarks.getOrNull(RIGHT_CORNER) ?: return null
