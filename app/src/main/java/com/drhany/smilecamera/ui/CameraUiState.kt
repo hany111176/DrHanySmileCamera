@@ -6,8 +6,8 @@ import com.drhany.smilecamera.effects.DentalMode
 import com.drhany.smilecamera.effects.ToothCustomization
 
 data class CameraUiState(
-    val mode: DentalMode = DentalMode.NATURAL_RESTORATION,
-    val intensity: Float = 0.7f,
+    val mode: DentalMode = DentalMode.MISSING_TEETH,
+    val intensity: Float = 0.5f,
     val customization: ToothCustomization = ToothCustomization(),
     val restorationRunning: Boolean = true,
     val showOriginal: Boolean = false,
@@ -19,6 +19,7 @@ data class CameraUiState(
     val measuredTeeth: Int = 0,
     val missingTeeth: Int = 0,
     val brokenTeeth: Int = 0,
+    val whitenedPixels: Int = 0,
     val patch: Bitmap? = null,
     val patchRoi: PixelBounds = PixelBounds(0, 0, 0, 0),
     val frameWidth: Int = 0,

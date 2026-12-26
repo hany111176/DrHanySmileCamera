@@ -44,11 +44,27 @@ class DentalSegmentation {
                 val sat = image.sat(x, y)
                 val bright = ((lum - threshold) / 45f).coerceIn(0f, 1f)
                 val desaturated = ((MAX_TOOTH_SATURATION - sat) / 0.18f).coerceIn(0f, 1f)
-                val value = (bright * 0.75f + desaturated * 0.25f) * 255f
+                // Gums, lips and the tongue are red-dominant; enamel is neutral even when yellowed.
+                val redness = redness(image.argbAt(x, y))
+                val notGum = 1f - smoothStep(REDNESS_START, REDNESS_FULL, redness)
+                val value = (bright * 0.75f + desaturated * 0.25f) * notGum * 255f
                 confidence[y * width + x] = value.roundToInt().coerceIn(0, 255)
             }
         }
         return ToothMask(width, height, confidence, threshold)
+    }
+
+    private fun redness(argb: Int): Float {
+        val r = (argb shr 16) and 0xFF
+        val g = (argb shr 8) and 0xFF
+        val b = argb and 0xFF
+        return (r - (g + b) * 0.5f) / 255f
+    }
+
+    private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
+        if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 
     private fun otsuThreshold(hist: IntArray, total: Int): Float {
@@ -79,5 +95,8 @@ class DentalSegmentation {
         private const val BINS = 64
         private const val MIN_SAMPLES = 200
         const val MAX_TOOTH_SATURATION = 0.45f
+        /** Red-dominance above which a pixel is treated as gum/lip, never as enamel. */
+        const val REDNESS_START = 0.16f
+        const val REDNESS_FULL = 0.30f
     }
 }

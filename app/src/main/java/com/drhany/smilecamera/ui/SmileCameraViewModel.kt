@@ -137,9 +137,19 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                     frameHeight = bitmap.height,
                     mirror = cameraManager.lensFacing == androidx.camera.core.CameraSelector.LENS_FACING_FRONT,
                     measuredTeeth = output.measuredTeeth,
+                    whitenedPixels = output.whitenedPixels,
                     missingTeeth = output.missingTeeth,
                     brokenTeeth = output.brokenTeeth,
-                    status = output.reason ?: statusFor(output.measuredTeeth, output.missingTeeth, output.brokenTeeth)
+                    status = output.reason ?: if (params.whiten) {
+                        val label = com.drhany.smilecamera.dental_ai.WhiteningEngine.label(current.intensity)
+                        if (output.whitenedPixels > 0) {
+                            "Whitening ${(current.intensity * 100).toInt()}% ($label) - ${output.whitenedPixels} px"
+                        } else {
+                            "No teeth in view - smile so the enamel is visible"
+                        }
+                    } else {
+                        statusFor(output.measuredTeeth, output.missingTeeth, output.brokenTeeth)
+                    }
                 )
             }
         } catch (t: Throwable) {
@@ -157,6 +167,18 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setMode(mode: DentalMode) = state.update { it.copy(mode = mode) }
+
+    /** Reset effect: back to the whitening mode at a natural 50%, restoration running. */
+    fun resetEffect() = state.update {
+        it.copy(
+            mode = DentalMode.MISSING_TEETH,
+            intensity = 0.5f,
+            customization = ToothCustomization(),
+            restorationRunning = true,
+            showOriginal = false,
+            status = "Reset to missing-teeth restoration"
+        )
+    }
 
     fun setIntensity(value: Float) = state.update { it.copy(intensity = value.coerceIn(0f, 1f)) }
 

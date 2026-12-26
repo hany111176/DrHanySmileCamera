@@ -28,6 +28,7 @@ class DentalReconstructionEngine {
         val measuredTeeth: Int,
         val missingTeeth: Int,
         val brokenTeeth: Int,
+        val whitenedPixels: Int = 0,
         val reason: String? = null
     ) {
         val hasGeometry: Boolean get() = arch != null
@@ -40,6 +41,7 @@ class DentalReconstructionEngine {
     private val geometry = ToothGeometryEstimator()
     private val lighting = DentalLighting()
     private val renderer = ToothRenderer()
+    private val whitening = WhiteningEngine()
 
     private var roiBitmap: Bitmap? = null
     private var roiPixels: IntArray? = null
@@ -51,31 +53,60 @@ class DentalReconstructionEngine {
         params: RestorationParams,
         custom: ToothCustomization
     ): Output {
-        val roi = regionOfInterest(frame.width, frame.height, mouth) ?: return Output(null, PixelBounds(0, 0, 0, 0), null, 0, 0, 0, "mouth outside frame")
-        val roiImage = crop(frame, roi) ?: return Output(null, roi, null, 0, 0, 0, "crop failed")
+        val roi = regionOfInterest(frame.width, frame.height, mouth)
+            ?: return Output(null, PixelBounds(0, 0, 0, 0), null, 0, 0, 0, 0, "mouth outside frame")
+        val roiImage = crop(frame, roi) ?: return Output(null, roi, null, 0, 0, 0, 0, "crop failed")
         val polygon = toRoiPolygon(mouth, roi)
         val mask = segmentation.segment(roiImage, polygon)
-        val detected = detection.detect(mask, roiImage, polygon)
-        if (detected.segments.isEmpty()) {
-            return Output(null, roi, null, 0, 0, 0, "no teeth detected")
+
+        // Whitening works from the mask alone: it needs the enamel pixels, not tooth boundaries.
+        val whitenResult = if (params.whitening > 0.001f) {
+            whitening.whiten(roiImage, mask, params.whitening)
+        } else {
+            null
         }
-        val missing = missingDetector.detect(detected.segments, mask, roiImage, detected.bandTop, detected.bandBottom)
-        val archWithoutBroken = geometry.estimate(detected.segments, missing, detected.bandTop, detected.bandBottom)
-        val broken = brokenDetector.detect(detected.segments, archWithoutBroken)
-        val arch = if (broken.isEmpty()) {
+
+        val detected = detection.detect(mask, roiImage, polygon)
+        if (detected.segments.isEmpty() && whitenResult == null) {
+            return Output(null, roi, null, 0, 0, 0, 0, "no teeth detected")
+        }
+        val missing = if (detected.segments.isEmpty()) {
+            emptyList()
+        } else {
+            missingDetector.detect(detected.segments, mask, roiImage, detected.bandTop, detected.bandBottom)
+        }
+        val archWithoutBroken = if (detected.segments.isEmpty()) {
+            null
+        } else {
+            geometry.estimate(detected.segments, missing, detected.bandTop, detected.bandBottom)
+        }
+        val broken = if (archWithoutBroken == null) emptyList() else brokenDetector.detect(detected.segments, archWithoutBroken)
+        val arch = if (archWithoutBroken == null) {
+            null
+        } else if (broken.isEmpty()) {
             archWithoutBroken
         } else {
             geometry.estimate(detected.segments, missing + broken, detected.bandTop, detected.bandBottom)
         }
         val estimate = lighting.estimate(roiImage, mask)
-        val patch = renderer.render(roiImage, mask, arch, params, custom, estimate)
+        val emptyArch = arch ?: DentalArch(emptyList(), 0f, 0f, 0f, 1f, 1f)
+        val patch = renderer.render(
+            roiImage,
+            mask,
+            emptyArch,
+            params,
+            custom,
+            estimate,
+            whitenResult?.argb
+        )
         return Output(
             patch = patch,
             roi = roi,
             arch = arch,
             measuredTeeth = detected.segments.size,
             missingTeeth = missing.size,
-            brokenTeeth = broken.size
+            brokenTeeth = broken.size,
+            whitenedPixels = whitenResult?.touchedPixels ?: 0
         )
     }
 

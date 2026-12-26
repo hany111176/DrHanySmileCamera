@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0
+
+Real-time whitening on the live camera, and the missing-tooth path kept as the main job.
+
+- Added `WhiteningEngine`: per-pixel whitening inside the feathered tooth mask. It brightens only
+  the smooth part of the enamel and adds the high-frequency detail back, cuts the yellow component,
+  protects shadows and specular highlights, and never clips a channel to pure white.
+- Intensity is the effect: 0% leaves the frame untouched, 100% is the controlled maximum.
+- Segmentation now rejects red-dominant pixels, so gums, lips and the tongue are never whitened.
+- Extracted the preview mapping into a pure `PreviewMapping` (fill-centre scale, centring offset,
+  front-camera mirroring) and added `FrameGeometry` for the rotation bookkeeping.
+- Added a Reset button, a whitening intensity read-out and the whitening pixel counter.
+- Added 18 new unit tests: whitening maths and boundaries, texture and shadow preservation, mask
+  isolation, monotonic intensity, coordinate mapping, mirroring, rotation and the no-face case.
+- GitHub Actions now publishes the Release and attaches the APK after a green build.
+
 ## 0.2.0
 
 First functional release of Dr Hany Smile Camera.

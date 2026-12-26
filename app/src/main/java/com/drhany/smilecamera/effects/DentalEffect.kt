@@ -112,7 +112,8 @@ object WhiteningEffect : BaseEffect(DentalMode.WHITENING) {
             alignTeeth = false,
             whiten = true,
             gapClosure = 0f,
-            whitening = lerp(0.2f, 0.65f, i),
+            // The whitening slider is the effect itself: 0% must leave the frame untouched.
+            whitening = i,
             gloss = lerp(0.35f, 0.5f, i)
         )
     }

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -47,11 +47,28 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/DrHanySmileCamera-0.2.0-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk out/DrHanySmileCamera-0.3.0-debug.apk
           ls -l out
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DrHanySmileCamera-0.2.0-debug-apk
-          path: out/DrHanySmileCamera-0.2.0-debug.apk
+          name: DrHanySmileCamera-0.3.0-debug-apk
+          path: out/DrHanySmileCamera-0.3.0-debug.apk
+
+      - name: Publish GitHub Release (only after a green build)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.3.0
+          name: Dr Hany Smile Camera v0.3.0
+          body: |
+            Real-time teeth whitening.
+            - Per-pixel whitening inside a feathered tooth mask: selective brightening of the smooth
+              component, yellow-component reduction, texture and shadows preserved, never pure white.
+            - Intensity 0/25/50/75/100%, 0% leaves the frame untouched.
+            - Front camera, correct rotation and mirroring, landmark-to-preview mapping.
+            - Before/after comparison, capture and save, camera switch, reset.
+            - Unit tests for the whitening maths, mask boundaries, coordinate mapping, rotation,
+              mirroring, intensity and the no-face case.
+          files: out/DrHanySmileCamera-0.3.0-debug.apk

@@ -2,7 +2,6 @@ package com.drhany.smilecamera.ar_rendering
 
 import android.graphics.RectF
 import com.drhany.smilecamera.dental_ai.PixelBounds
-import kotlin.math.max
 
 /**
  * Maps the analysed mouth patch from camera-image space into preview-view space, using the same
@@ -29,20 +28,15 @@ class ARAlignmentManager {
         if (imageWidth <= 0 || imageHeight <= 0 || viewWidth <= 0 || viewHeight <= 0) {
             return RectF(0f, 0f, 0f, 0f)
         }
-        val scale = max(viewWidth.toFloat() / imageWidth, viewHeight.toFloat() / imageHeight)
-        val offsetX = (viewWidth - imageWidth * scale) / 2f
-        val offsetY = (viewHeight - imageHeight * scale) / 2f
-        var left = offsetX + bounds.left * scale
-        var right = offsetX + bounds.right * scale
-        val top = offsetY + bounds.top * scale
-        val bottom = offsetY + bounds.bottom * scale
-        if (mirror) {
-            val mirroredLeft = viewWidth - right
-            val mirroredRight = viewWidth - left
-            left = mirroredLeft
-            right = mirroredRight
-        }
-        val target = RectF(left, top, right, bottom)
+        val mapping = PreviewMapping.compute(imageWidth, imageHeight, viewWidth, viewHeight, mirror)
+        val mapped = PreviewMapping.mapRect(
+            bounds.left.toFloat(),
+            bounds.top.toFloat(),
+            bounds.right.toFloat(),
+            bounds.bottom.toFloat(),
+            mapping
+        )
+        val target = RectF(mapped[0], mapped[1], mapped[2], mapped[3])
         val previous = smoothed
         val result = if (previous == null) {
             target

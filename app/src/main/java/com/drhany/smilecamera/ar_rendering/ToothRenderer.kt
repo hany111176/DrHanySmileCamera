@@ -34,7 +34,8 @@ class ToothRenderer {
         arch: DentalArch,
         params: RestorationParams,
         custom: ToothCustomization,
-        lighting: DentalLighting.Estimate
+        lighting: DentalLighting.Estimate,
+        whiteningLayer: IntArray? = null
     ): Bitmap? {
         val fillable = arch.slots.filter { slot ->
             when (slot.kind) {
@@ -43,16 +44,17 @@ class ToothRenderer {
                 SlotKind.EXISTING -> false
             }
         }
-        val wantsWhitening = params.whitening > 0.02f
+        val wantsWhitening = whiteningLayer != null || params.whitening > 0.02f
         if (fillable.isEmpty() && !wantsWhitening) return null
 
         val bitmap = obtainBitmap(image.width, image.height)
         val canvas = Canvas(bitmap)
         canvas.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR)
 
-        if (wantsWhitening) {
+        if (whiteningLayer != null) {
+            bitmap.setPixels(whiteningLayer, 0, image.width, 0, 0, image.width, image.height)
+        } else if (params.whitening > 0.02f) {
             paintWhitening(bitmap, image, mask, params.whitening, lighting)
-            canvas.setBitmap(bitmap)
         }
         if (fillable.isNotEmpty()) {
             val existingColors = arch.slots.filter { it.kind == SlotKind.EXISTING }.map { it.color }

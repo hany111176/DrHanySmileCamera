@@ -174,7 +174,11 @@ fun MainCameraScreen(
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     colors = SliderDefaults.colors(thumbColor = ElectricCyan, activeTrackColor = ElectricCyan)
                 )
-                Text("${(state.intensity * 100).toInt()}%", color = CoolSilver, fontSize = 12.sp)
+                Text(
+                    "${(state.intensity * 100).toInt()}%",
+                    color = CoolSilver,
+                    fontSize = 12.sp
+                )
             }
             if (showCustomization) {
                 RestorationControls(
@@ -197,7 +201,15 @@ fun MainCameraScreen(
                     primary = false,
                     modifier = Modifier.weight(1f)
                 ) { viewModel.toggleBeforeAfter() }
-                ActionButton(label = "Flip", primary = false, modifier = Modifier.weight(1f)) {
+                ActionButton(label = "Reset", primary = false, modifier = Modifier.weight(1f)) {
+                    viewModel.resetEffect()
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ActionButton(label = "Flip camera", primary = false, modifier = Modifier.weight(1f)) {
                     viewModel.switchCamera()
                 }
                 ActionButton(label = "Capture", primary = false, modifier = Modifier.weight(1f)) {
@@ -208,7 +220,11 @@ fun MainCameraScreen(
                 }
             }
             Text(
-                text = "Measured ${state.measuredTeeth} teeth - missing ${state.missingTeeth} - broken ${state.brokenTeeth}",
+                text = if (state.whitenedPixels > 0) {
+                    "Whitening ${state.whitenedPixels} px - measured ${state.measuredTeeth} teeth"
+                } else {
+                    "Measured ${state.measuredTeeth} teeth - missing ${state.missingTeeth} - broken ${state.brokenTeeth}"
+                },
                 color = CoolSilver,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 6.dp)

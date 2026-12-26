@@ -4,7 +4,14 @@ Real-time dental restoration preview for Android. It tracks the face and lips, m
 that are actually visible, and reconstructs missing, broken and irregular front teeth in the live
 camera preview.
 
-Version 0.2.0.
+Version 0.3.0.
+
+## What the app is for
+
+The primary job is **replacing a missing or extracted front tooth** in the live preview: the gap is
+measured against the neighbouring teeth, a tooth is drawn at the right position, width, height and
+colour, and it follows the mouth while the person talks, smiles and turns their head. Real-time
+teeth whitening is the second feature, on the same pipeline.
 
 ## What it does
 
@@ -16,6 +23,10 @@ Version 0.2.0.
   placed by the estimated light direction and a soft shadow under the upper lip.
 - Seven modes: Natural Restoration, Hollywood Smile, Veneers, Crowns, Missing Teeth, Broken Teeth,
   Whitening.
+- Real-time whitening: per-pixel, inside a feathered tooth mask, with the yellow component reduced
+  and the enamel texture, shadows and highlights kept. Intensity 0/25/50/75/100%; 0% leaves the
+  frame untouched. Gums, lips, tongue and skin are excluded by a red-dominance test, not by a
+  colour picker.
 - Before/after split comparison with a saved side-by-side image.
 
 ## What is real and what is not
@@ -32,6 +43,16 @@ model as unavailable rather than pretending it is running.
 
 All frames are processed on the phone. Nothing is uploaded, no photo is stored unless the user taps
 Capture, and saved photos go through the system gallery so the user can delete them.
+
+## Install
+
+1. Download `DrHanySmileCamera-0.3.0-debug.apk` from the Releases page.
+2. On the phone, open the file and allow "install unknown apps" for the browser when Android asks.
+3. Open the app and grant the camera permission.
+4. Stand in even light, look at the camera and smile; the effect follows the mouth.
+
+Debug builds are signed with the debug key, so a new build installs over an older one only when the
+signing key is the same.
 
 ## Build
 
