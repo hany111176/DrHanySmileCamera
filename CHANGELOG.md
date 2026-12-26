@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1
+
+- Every build is now signed with one stable release key stored only in GitHub Actions secrets
+  (`SIGNING_KEYSTORE_BASE64`, `SIGNING_STORE_PASSWORD`, `SIGNING_KEY_ALIAS`,
+  `SIGNING_KEY_PASSWORD`). A new build installs over the previous one instead of failing with
+  "package conflicts with an existing package".
+- The workflow verifies the signature of the produced APK before publishing it.
+- Installing 0.3.1 over 0.3.0 or 0.2.0 needs one last uninstall, because those were signed with a
+  throwaway debug key.
+
 ## 0.3.0
 
 Real-time whitening on the live camera, and the missing-tooth path kept as the main job.

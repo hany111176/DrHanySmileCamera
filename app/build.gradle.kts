@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// A single stable signing key keeps every build installable over the previous one.
+// The key material only ever lives in GitHub Actions secrets; nothing is committed.
+val stableKeystore: String? = System.getenv("SIGNING_KEYSTORE")
+
 android {
     namespace = "com.drhany.smilecamera"
     compileSdk = 34
@@ -11,14 +15,28 @@ android {
         applicationId = "com.drhany.smilecamera"
         minSdk = 24
         targetSdk = 34
-        versionCode = 30
-        versionName = "0.3.0"
+        versionCode = 31
+        versionName = "0.3.1"
         vectorDrawables { useSupportLibrary = true }
+    }
+
+    signingConfigs {
+        if (stableKeystore != null) {
+            create("stable") {
+                storeFile = file(stableKeystore)
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         debug {
             isMinifyEnabled = false
+            if (stableKeystore != null) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
         }
         release {
             isMinifyEnabled = false

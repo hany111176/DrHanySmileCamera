@@ -38,30 +38,48 @@ jobs:
           test "$EXPECTED" = "$ACTUAL"
           ls -l app/src/main/assets
 
+      - name: Decode the stable signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/smile-release.jks"
+          ls -l "$RUNNER_TEMP/smile-release.jks"
+
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace --console=plain
 
       - name: Build debug APK
+        env:
+          SIGNING_KEYSTORE: ${{ runner.temp }}/smile-release.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew assembleDebug --stacktrace --console=plain
+
+      - name: Verify the APK is signed with the stable key
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -i 'SHA-256 digest' | head -2
 
       - name: Collect APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/DrHanySmileCamera-0.3.0-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk out/DrHanySmileCamera-0.3.1-debug.apk
           ls -l out
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: DrHanySmileCamera-0.3.0-debug-apk
-          path: out/DrHanySmileCamera-0.3.0-debug.apk
+          path: out/DrHanySmileCamera-0.3.1-debug.apk
 
       - name: Publish GitHub Release (only after a green build)
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.0
-          name: Dr Hany Smile Camera v0.3.0
+          tag_name: v0.3.1
+          name: Dr Hany Smile Camera v0.3.1
           body: |
             Real-time teeth whitening.
             - Per-pixel whitening inside a feathered tooth mask: selective brightening of the smooth
@@ -71,4 +89,4 @@ jobs:
             - Before/after comparison, capture and save, camera switch, reset.
             - Unit tests for the whitening maths, mask boundaries, coordinate mapping, rotation,
               mirroring, intensity and the no-face case.
-          files: out/DrHanySmileCamera-0.3.0-debug.apk
+          files: out/DrHanySmileCamera-0.3.1-debug.apk
