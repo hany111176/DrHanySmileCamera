@@ -6,19 +6,22 @@ import android.graphics.Rect
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.view.PreviewView
-import androidx.lifecycle.findViewTreeLifecycleOwner
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.viewModelScope
 import com.drhany.smilecamera.camera.CameraFrameProcessor
 import com.drhany.smilecamera.camera.CameraManager
+import com.drhany.smilecamera.camera.Lens
 import com.drhany.smilecamera.dental_ai.DentalReconstructionEngine
+import com.drhany.smilecamera.dental_ai.WhiteningEngine
 import com.drhany.smilecamera.effects.DentalEffects
 import com.drhany.smilecamera.effects.DentalMode
 import com.drhany.smilecamera.effects.ToothCustomization
-import com.drhany.smilecamera.face_tracking.FaceTrackingManager
 import com.drhany.smilecamera.face_tracking.FaceLandmarkDetector
+import com.drhany.smilecamera.face_tracking.FaceTrackingManager
 import com.drhany.smilecamera.face_tracking.MouthRegion
 import com.drhany.smilecamera.models.DentalModelManager
+import com.drhany.smilecamera.utils.FrameThrottle
 import com.drhany.smilecamera.utils.ImageProcessingUtils
 import com.drhany.smilecamera.utils.ImageSaver
 import com.drhany.smilecamera.utils.PerformanceMonitor
@@ -36,7 +39,9 @@ import java.util.Locale
 /**
  * Owns the camera pipeline and exposes one immutable state object to the UI.
  *
- * Frames are processed on CameraX's analysis executor. The UI thread only receives state.
+ * The camera is started from the screen once the preview surface exists and the permission is
+ * granted; the face model loads in the background so it can never hold the preview back, and every
+ * failure ends up on screen instead of being swallowed.
  */
 class SmileCameraViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -49,11 +54,15 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
     private val frameProcessor = CameraFrameProcessor()
     private val performance = PerformanceMonitor()
     private val modelManager = DentalModelManager(application)
+    private val processingThrottle = FrameThrottle(PROCESS_INTERVAL_MS)
 
     private var previewView: PreviewView? = null
+    private var lifecycleOwner: LifecycleOwner? = null
     private var mouth: MouthRegion? = null
     private var lastFrame: Bitmap? = null
     private var trackingReady = false
+    private var modelLoadStarted = false
+    private var cameraStarted = false
 
     val analyzer = ImageAnalysis.Analyzer { image: ImageProxy ->
         processFrame(image)
@@ -63,38 +72,84 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
         previewView = view
     }
 
-    fun startCamera() {
+    /** Called by the screen when the preview surface and the camera permission are both ready. */
+    fun startCamera(owner: LifecycleOwner) {
+        lifecycleOwner = owner
         val view = previewView ?: return
-        if (!trackingReady) {
-            trackingReady = tracking.initialize()
-            if (!trackingReady) {
+        if (cameraStarted) return
+        cameraStarted = true
+        loadModelInBackground()
+        bindCamera(owner, view)
+    }
+
+    private fun loadModelInBackground() {
+        if (modelLoadStarted) return
+        modelLoadStarted = true
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.Default) { tracking.initialize() }
+            trackingReady = ok
+            state.update {
+                it.copy(
+                    modelMissing = !ok,
+                    status = if (!ok) "Preview running - face model unavailable, effect off" else it.status
+                )
+            }
+        }
+    }
+
+    private fun bindCamera(owner: LifecycleOwner, view: PreviewView) {
+        state.update { it.copy(status = "Opening the camera") }
+        cameraManager.start(
+            lifecycleOwner = owner,
+            previewView = view,
+            analyzer = analyzer,
+            preferFront = true,
+            onReady = { lens ->
                 state.update {
                     it.copy(
-                        modelMissing = true,
-                        status = "Face tracking model missing. The preview still works; restoration is off."
+                        cameraReady = true,
+                        cameraError = null,
+                        mirror = lens == Lens.FRONT,
+                        status = if (trackingReady) "Camera ready - looking for your face" else "Camera ready"
+                    )
+                }
+            },
+            onError = { message ->
+                state.update {
+                    it.copy(
+                        cameraReady = false,
+                        cameraError = message,
+                        status = "Camera error: $message"
                     )
                 }
             }
-        }
-        val lifecycleOwner = view.findViewTreeLifecycleOwner()
-        if (lifecycleOwner == null) {
-            state.update { it.copy(status = "Camera is not attached to the screen yet") }
-            return
-        }
-        cameraManager.start(lifecycleOwner, view, analyzer)
-        state.update { it.copy(status = if (trackingReady) "Looking for your face" else it.status) }
+        )
+    }
+
+    fun retryCamera() {
+        val owner = lifecycleOwner ?: return
+        val view = previewView ?: return
+        cameraStarted = false
+        cameraManager.stop()
+        state.update { it.copy(cameraError = null, status = "Retrying the camera") }
+        cameraStarted = true
+        bindCamera(owner, view)
     }
 
     private fun processFrame(image: ImageProxy) {
-        var bitmap: Bitmap? = null
         try {
-            bitmap = frameProcessor.toBitmap(image) ?: return
+            val bitmap = frameProcessor.toBitmap(image)
+            if (bitmap == null) {
+                state.update { it.copy(status = "Frame could not be read") }
+                return
+            }
             val timestamp = image.imageInfo.timestamp / 1_000_000L
             performance.onFrame(timestamp)
             lastFrame = bitmap
             if (trackingReady && performance.shouldRunDetection()) {
                 tracking.analyze(bitmap, timestamp)
             }
+            if (!processingThrottle.shouldRun(timestamp)) return
             mouth = tracking.latestFrame().mouth
             val current = state.value
             val region = mouth
@@ -118,7 +173,7 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                         faceDetected = true,
                         mouthOpenness = region.openness,
                         patch = null,
-                        status = if (current.restorationRunning) "Restoration unavailable" else "Restoration paused"
+                        status = if (!trackingReady) "Preview only - face model unavailable" else "Restoration paused"
                     )
                 }
                 return
@@ -135,13 +190,12 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
                     patchRoi = output.roi,
                     frameWidth = bitmap.width,
                     frameHeight = bitmap.height,
-                    mirror = cameraManager.lensFacing == androidx.camera.core.CameraSelector.LENS_FACING_FRONT,
                     measuredTeeth = output.measuredTeeth,
                     whitenedPixels = output.whitenedPixels,
                     missingTeeth = output.missingTeeth,
                     brokenTeeth = output.brokenTeeth,
                     status = output.reason ?: if (params.whiten) {
-                        val label = com.drhany.smilecamera.dental_ai.WhiteningEngine.label(current.intensity)
+                        val label = WhiteningEngine.label(current.intensity)
                         if (output.whitenedPixels > 0) {
                             "Whitening ${(current.intensity * 100).toInt()}% ($label) - ${output.whitenedPixels} px"
                         } else {
@@ -155,12 +209,16 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
         } catch (t: Throwable) {
             state.update { it.copy(status = "Frame skipped: ${t.message ?: "processing error"}") }
         } finally {
-            image.close()
+            try {
+                image.close()
+            } catch (t: Throwable) {
+                // nothing useful to do if the proxy is already closed
+            }
         }
     }
 
     private fun statusFor(measured: Int, missing: Int, broken: Int): String = when {
-        measured == 0 -> "Mouth visible but no teeth found - open your smile a little"
+        measured == 0 -> "Mouth visible but no teeth found - smile a little wider"
         missing > 0 -> "Rebuilding $missing missing tooth slot(s)"
         broken > 0 -> "Repairing $broken broken edge(s)"
         else -> "$measured teeth measured - no gaps found"
@@ -168,7 +226,11 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
 
     fun setMode(mode: DentalMode) = state.update { it.copy(mode = mode) }
 
-    /** Reset effect: back to the whitening mode at a natural 50%, restoration running. */
+    fun setIntensity(value: Float) = state.update { it.copy(intensity = value.coerceIn(0f, 1f)) }
+
+    fun setCustomization(custom: ToothCustomization) = state.update { it.copy(customization = custom) }
+
+    /** Reset effect: back to the missing-teeth restoration at a natural 50%, effect running. */
     fun resetEffect() = state.update {
         it.copy(
             mode = DentalMode.MISSING_TEETH,
@@ -180,19 +242,31 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
-    fun setIntensity(value: Float) = state.update { it.copy(intensity = value.coerceIn(0f, 1f)) }
-
-    fun setCustomization(custom: ToothCustomization) = state.update { it.copy(customization = custom) }
-
     fun toggleRestoration() = state.update { it.copy(restorationRunning = !it.restorationRunning) }
 
     fun toggleBeforeAfter() = state.update { it.copy(showOriginal = !it.showOriginal) }
 
     fun switchCamera() {
+        val owner = lifecycleOwner ?: return
         val view = previewView ?: return
-        val owner = view.findViewTreeLifecycleOwner() ?: return
-        cameraManager.switchCamera(owner, view, analyzer)
-        state.update { it.copy(status = "Switching camera") }
+        cameraManager.switchCamera(
+            lifecycleOwner = owner,
+            previewView = view,
+            analyzer = analyzer,
+            onReady = { lens ->
+                state.update {
+                    it.copy(
+                        cameraReady = true,
+                        cameraError = null,
+                        mirror = lens == Lens.FRONT,
+                        status = "Switched to the ${lens.name.lowercase()} camera"
+                    )
+                }
+            },
+            onError = { message ->
+                state.update { it.copy(cameraError = message, status = "Camera error: $message") }
+            }
+        )
     }
 
     fun capture() {
@@ -227,15 +301,22 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { modelManager.downloadFaceModel() }
             if (result.isSuccess) {
-                trackingReady = tracking.initialize()
-                state.update { it.copy(modelMissing = !trackingReady, status = if (trackingReady) "Model installed" else "Model still unavailable") }
+                trackingReady = withContext(Dispatchers.Default) { tracking.initialize() }
+                state.update {
+                    it.copy(
+                        modelMissing = !trackingReady,
+                        status = if (trackingReady) "Model installed" else "Model still unavailable"
+                    )
+                }
             } else {
                 state.update { it.copy(status = "Model download failed: ${result.exceptionOrNull()?.message}") }
             }
         }
     }
 
-    fun onPermissionDenied() = state.update { it.copy(permissionDenied = true, status = "Camera permission denied") }
+    fun onPermissionDenied() = state.update {
+        it.copy(permissionDenied = true, status = "Camera permission denied")
+    }
 
     override fun onCleared() {
         super.onCleared()
@@ -243,5 +324,9 @@ class SmileCameraViewModel(application: Application) : AndroidViewModel(applicat
         tracking.close()
         engine.release()
         lastFrame = null
+    }
+
+    companion object {
+        private const val PROCESS_INTERVAL_MS = 45L
     }
 }

@@ -1,6 +1,7 @@
 package com.drhany.smilecamera.camera
 
 import android.content.Context
+import android.util.Size
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -12,13 +13,17 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
- * Owns the CameraX binding: one preview and one analysis stream, front or back.
+ * Owns the CameraX binding.
+ *
+ * Binding is done only after the preview surface exists, every failure is reported instead of
+ * swallowed, and a missing front camera falls back to the back camera so the app never opens on a
+ * black screen when a lens is unavailable.
  */
 class CameraManager(private val context: Context) {
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var analysisExecutor: ExecutorService? = null
-    var lensFacing: Int = CameraSelector.LENS_FACING_FRONT
+    var lens: Lens = Lens.FRONT
         private set
     var lastError: String? = null
         private set
@@ -27,47 +32,86 @@ class CameraManager(private val context: Context) {
         lifecycleOwner: LifecycleOwner,
         previewView: PreviewView,
         analyzer: ImageAnalysis.Analyzer,
-        targetWidth: Int = 1280,
-        targetHeight: Int = 720
+        preferFront: Boolean = true,
+        onReady: (Lens) -> Unit = {},
+        onError: (String) -> Unit = {}
     ) {
-        val providerFuture = ProcessCameraProvider.getInstance(context)
-        providerFuture.addListener({
-            try {
-                val provider = providerFuture.get()
-                cameraProvider = provider
-                val executor = Executors.newSingleThreadExecutor()
-                analysisExecutor = executor
-
-                val preview = Preview.Builder().build().also {
-                    it.setSurfaceProvider(previewView.surfaceProvider)
-                }
-                val analysis = ImageAnalysis.Builder()
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                    .setTargetResolution(android.util.Size(targetWidth, targetHeight))
-                    .build()
-                analysis.setAnalyzer(executor, analyzer)
-
-                val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-                provider.unbindAll()
-                provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+        val future = ProcessCameraProvider.getInstance(context)
+        future.addListener({
+            val provider = try {
+                future.get()
             } catch (t: Throwable) {
-                lastError = t.message
+                val message = describe(t, "Camera provider did not start")
+                lastError = message
+                onError(message)
+                return@addListener
             }
+            cameraProvider = provider
+            val hasFront = hasCamera(provider, CameraSelector.LENS_FACING_FRONT)
+            val hasBack = hasCamera(provider, CameraSelector.LENS_FACING_BACK)
+            val order = CameraStartupPolicy.order(hasFront, hasBack, preferFront)
+            if (order.isEmpty()) {
+                val message = "No camera found on this device"
+                lastError = message
+                onError(message)
+                return@addListener
+            }
+            var failure: String? = null
+            for (candidate in order) {
+                try {
+                    bind(provider, lifecycleOwner, previewView, analyzer, candidate)
+                    lens = candidate
+                    lastError = null
+                    onReady(candidate)
+                    return@addListener
+                } catch (t: Throwable) {
+                    failure = describe(t, "Camera ${candidate.name.lowercase()} failed to start")
+                }
+            }
+            lastError = failure
+            onError(failure ?: "Camera failed to start")
         }, ContextCompat.getMainExecutor(context))
+    }
+
+    private fun hasCamera(provider: ProcessCameraProvider, facing: Int): Boolean = try {
+        provider.hasCamera(CameraSelector.Builder().requireLensFacing(facing).build())
+    } catch (t: Throwable) {
+        false
+    }
+
+    private fun bind(
+        provider: ProcessCameraProvider,
+        lifecycleOwner: LifecycleOwner,
+        previewView: PreviewView,
+        analyzer: ImageAnalysis.Analyzer,
+        candidate: Lens
+    ) {
+        val executor = analysisExecutor ?: Executors.newSingleThreadExecutor().also { analysisExecutor = it }
+        val preview = Preview.Builder()
+            .build()
+            .also { it.setSurfaceProvider(previewView.surfaceProvider) }
+        val analysis = ImageAnalysis.Builder()
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+            .setTargetResolution(Size(ANALYSIS_WIDTH, ANALYSIS_HEIGHT))
+            .build()
+        analysis.setAnalyzer(executor, analyzer)
+        val selector = CameraSelector.Builder()
+            .requireLensFacing(if (candidate == Lens.FRONT) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK)
+            .build()
+        provider.unbindAll()
+        provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
     }
 
     fun switchCamera(
         lifecycleOwner: LifecycleOwner,
         previewView: PreviewView,
-        analyzer: ImageAnalysis.Analyzer
+        analyzer: ImageAnalysis.Analyzer,
+        onReady: (Lens) -> Unit = {},
+        onError: (String) -> Unit = {}
     ) {
-        lensFacing = if (lensFacing == CameraSelector.LENS_FACING_FRONT) {
-            CameraSelector.LENS_FACING_BACK
-        } else {
-            CameraSelector.LENS_FACING_FRONT
-        }
-        start(lifecycleOwner, previewView, analyzer)
+        val preferFront = lens != Lens.FRONT
+        start(lifecycleOwner, previewView, analyzer, preferFront, onReady, onError)
     }
 
     fun stop() {
@@ -78,5 +122,30 @@ class CameraManager(private val context: Context) {
         }
         analysisExecutor?.shutdown()
         analysisExecutor = null
+    }
+
+    private fun describe(t: Throwable, prefix: String): String {
+        val detail = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+        return "$prefix: $detail"
+    }
+
+    companion object {
+        private const val ANALYSIS_WIDTH = 1280
+        private const val ANALYSIS_HEIGHT = 720
+    }
+}
+
+enum class Lens { FRONT, BACK }
+
+/** Pure decision of which lens to try, in order, so the fallback is testable. */
+object CameraStartupPolicy {
+    fun order(hasFront: Boolean, hasBack: Boolean, preferFront: Boolean): List<Lens> {
+        val preferred = if (preferFront) listOf(Lens.FRONT, Lens.BACK) else listOf(Lens.BACK, Lens.FRONT)
+        return preferred.filter { lens ->
+            when (lens) {
+                Lens.FRONT -> hasFront
+                Lens.BACK -> hasBack
+            }
+        }
     }
 }

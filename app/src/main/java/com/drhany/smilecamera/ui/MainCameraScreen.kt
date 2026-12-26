@@ -3,6 +3,7 @@ package com.drhany.smilecamera.ui
 import android.graphics.Bitmap
 import android.graphics.RectF
 import androidx.camera.view.PreviewView
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -29,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
@@ -51,7 +54,9 @@ fun MainCameraScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
+    var previewAttached by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showCustomization by remember { mutableStateOf(false) }
     val alignment = remember { ARAlignmentManager() }
@@ -78,7 +83,15 @@ fun MainCameraScreen(
         return
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(MidnightNavy)) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
+    ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MidnightNavy)
+            .safeDrawingPadding()
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -105,9 +118,22 @@ fun MainCameraScreen(
                         }
                     },
                     update = { view -> viewModel.attachPreview(view) },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().onGloballyPositioned {
+                        if (!previewAttached && it.size.width > 0 && it.size.height > 0) {
+                            previewAttached = true
+                        }
+                    }
                 )
-                LaunchedEffect(Unit) { viewModel.startCamera() }
+                // Ask for the permission once, as soon as the screen is up.
+                LaunchedEffect(Unit) {
+                    if (!permissionGranted) onRequestPermission()
+                }
+                // The camera is opened only once the preview surface exists and permission is granted.
+                LaunchedEffect(permissionGranted, previewAttached) {
+                    if (permissionGranted && previewAttached) {
+                        viewModel.startCamera(lifecycleOwner)
+                    }
+                }
                 val destination: RectF? = if (
                     state.patch != null &&
                     !state.patchRoi.isEmpty &&
@@ -146,10 +172,40 @@ fun MainCameraScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan),
                         modifier = Modifier.padding(top = 12.dp)
                     ) { Text("Allow camera", color = MidnightNavy) }
+                    Button(
+                        onClick = { openAppSettings(context) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF123058)),
+                        modifier = Modifier.padding(top = 8.dp)
+                    ) { Text("Open app settings", color = PureWhite) }
                 }
             }
 
-            StatusPill(
+            val error = state.cameraError
+            if (error != null) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(16.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xE6071B3A))
+                        .padding(16.dp)
+                ) {
+                    Text("The camera did not start", color = PureWhite, fontSize = 14.sp)
+                    Text(error, color = CoolSilver, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
+                        Button(
+                            onClick = { viewModel.retryCamera() },
+                            colors = ButtonDefaults.buttonColors(containerColor = ElectricCyan)
+                        ) { Text("Retry", color = MidnightNavy, fontSize = 12.sp) }
+                        Button(
+                            onClick = { openAppSettings(context) },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF123058))
+                        ) { Text("Settings", color = PureWhite, fontSize = 12.sp) }
+                    }
+                }
+            }
+
+            if (permissionGranted) StatusPill(
                 text = state.status,
                 fps = state.fps,
                 quality = state.quality,
@@ -161,7 +217,7 @@ fun MainCameraScreen(
             DentalModeSelector(
                 selected = state.mode,
                 onSelect = { viewModel.setMode(it) },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().padding(start = 2.dp)
             )
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
@@ -231,6 +287,7 @@ fun MainCameraScreen(
             )
         }
     }
+    }
 }
 
 @Composable
@@ -265,3 +322,15 @@ private fun StatusPill(text: String, fps: Float, quality: String, modifier: Modi
 }
 
 private val CoolYellow = Color(0xFF9FE8F2)
+
+private fun openAppSettings(context: android.content.Context) {
+    try {
+        val intent = android.content.Intent(
+            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.fromParts("package", context.packageName, null)
+        ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    } catch (t: Throwable) {
+        // nothing else to do if the settings screen is unavailable
+    }
+}

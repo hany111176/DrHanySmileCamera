@@ -28,6 +28,8 @@ data class CameraUiState(
     val beforeImage: Bitmap? = null,
     val afterImage: Bitmap? = null,
     val permissionDenied: Boolean = false,
+    val cameraReady: Boolean = false,
+    val cameraError: String? = null,
     val modelMissing: Boolean = false,
     val savedPath: String? = null
 )

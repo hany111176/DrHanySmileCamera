@@ -26,7 +26,10 @@ fun DentalModeSelector(
     onSelect: (DentalMode) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    LazyRow(modifier = modifier) {
+    LazyRow(
+        modifier = modifier,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp)
+    ) {
         items(DentalMode.values().toList()) { mode ->
             val active = mode == selected
             Box(

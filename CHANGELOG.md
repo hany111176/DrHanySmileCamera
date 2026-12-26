@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.2
+
+Fixes the camera never opening on the phone.
+
+- The camera permission is now requested automatically on first launch (and re-checked when the
+  app comes back to the foreground), instead of waiting for a button.
+- The camera is bound only after the preview surface exists, and the lifecycle owner is passed
+  from the screen instead of being looked up on a possibly unattached view.
+- Camera failures are no longer swallowed: the message is shown on screen with Retry and a link to
+  the app settings.
+- The front camera falls back to the back camera when the device has no front lens.
+- The face model now loads in the background, so it cannot delay or block the preview.
+- The empty state no longer overlaps the status pill; the layout is forced LTR with system-bar
+  insets so the mode chips and buttons are not clipped on Arabic-locale phones.
+
 ## 0.3.1
 
 - Every build is now signed with one stable release key stored only in GitHub Actions secrets
